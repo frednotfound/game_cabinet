@@ -86,6 +86,15 @@ button{cursor:pointer}
 #track{position:relative;width:1px}
 body.hit{cursor:pointer}
 @media (hover:none){#stage{cursor:pointer}}
+/* 觸控裝置：一次滑一層。頁面本身不捲動，網址列也就不會伸縮 */
+body.rail{overflow:hidden}
+body.rail #stage{height:100vh;height:100svh;touch-action:pinch-zoom}
+#next{position:fixed;z-index:8;left:50%;bottom:calc(max(16px,env(safe-area-inset-bottom)) + 4px);width:56px;height:56px;margin-left:-28px;padding:0;border-radius:50%;touch-action:none;transition:opacity .35s,visibility .35s,filter .2s}
+#next svg{width:26px;height:26px;transition:transform .5s cubic-bezier(.3,1.4,.5,1)}
+#next.up svg{transform:rotate(180deg)}
+#next.nudge{animation:nudge 1.5s ease-in-out 3}
+#next.away,body.locked #next{opacity:0;visibility:hidden}
+@keyframes nudge{0%,100%{transform:none}45%{transform:translateY(7px)}}
 body.locked{overflow:hidden}
 
 /* 給鍵盤與螢幕閱讀器用的清單 */
@@ -217,6 +226,7 @@ input[type=color]{width:44px;height:36px;padding:0;border:1px solid #8e7350;back
   <button class="knob" id="bKey" aria-label="輸入密碼以管理櫃子" hidden><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3M12 14.5v2"/></svg></button>
   <button class="knob" id="bSnd" aria-label="音效" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10z"/><path class="wave" d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/><path class="mute" d="m17 10 4 4m0-4-4 4"/></svg></button>
 </div>
+<button class="knob" id="next" hidden><svg viewBox="0 0 24 24"><path d="m5 8.5 7 7 7-7"/></svg></button>
 <div id="tip" aria-hidden="true"></div>
 
 <div id="inspect" role="dialog" aria-modal="true" aria-labelledby="iName">
@@ -700,9 +710,18 @@ function lit(mat, own = {}, decor = false) {
   mat.onBeforeCompile = s => {
     Object.assign(s.uniforms, U, u);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <project_vertex>', '#include <project_vertex>\nvWP=(modelMatrix*vec4(transformed,1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + PARS).replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + MAIN);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + PARS).replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + MAIN).replace('#include <opaque_fragment>', DEPTH);
   };
   mat.customProgramCacheKey = () => 'cab' + (decor ? 'd' : '');
+  return mat;
+}
+/* 不透明材質的 alpha 用不到，改存「離櫃前多遠」，給逐層滑動的 FX.slide 使用 */
+const DEPTH = '#include <opaque_fragment>\n#ifdef OPAQUE\ngl_FragColor.a=1.-(32.-vWP.z)/64.;\n#endif';
+function plain(mat) {
+  mat.onBeforeCompile = s => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <project_vertex>', '#include <project_vertex>\nvWP=(modelMatrix*vec4(transformed,1.)).xyz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <opaque_fragment>', DEPTH);
+  };
   return mat;
 }
 
@@ -825,8 +844,8 @@ function makeMaterials() {
     leather: std({ roughness: .52, normalMap: null, envMapIntensity: .7 }, true), lacquer: lit(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .34, clearcoat: .7, clearcoatRoughness: .16 }), {}, true),
     page: std({ roughness: .9 }, true),
     glass: lit(new THREE.MeshPhysicalMaterial({ color: '#241509', vertexColors: true, roughness: .05, transparent: true, opacity: .26, envMapIntensity: 2.2, depthWrite: false, side: THREE.DoubleSide, specularIntensity: 1 }), {}, true),
-    led: new THREE.MeshBasicMaterial({ color: new THREE.Color(5.2, 3.5, 1.7) }),
-    wall: new THREE.MeshStandardMaterial({ map: damask(), roughness: .8 }),
+    led: plain(new THREE.MeshBasicMaterial({ color: new THREE.Color(5.2, 3.5, 1.7) })),
+    wall: plain(new THREE.MeshStandardMaterial({ map: damask(), roughness: .8 })),
     velvet: new THREE.MeshPhysicalMaterial({ color: '#2c0710', roughness: 1, sheen: .5, sheenColor: new THREE.Color('#7d2432'), sheenRoughness: .5, envMapIntensity: .4 }),
     liner: new THREE.MeshStandardMaterial({ color: '#c9b48c', roughness: .95 })
   };
@@ -1080,26 +1099,65 @@ const FX = {
     this.blur = new THREE.ShaderMaterial({ depthTest: false, uniforms: { t: { value: null }, d: { value: new THREE.Vector2() } }, vertexShader: VS, fragmentShader: `
       varying vec2 vUv; uniform sampler2D t; uniform vec2 d; void main(){ vec3 c=texture2D(t,vUv).rgb*.1964; 
       c+=(texture2D(t,vUv+d*1.411).rgb+texture2D(t,vUv-d*1.411).rgb)*.2969; c+=(texture2D(t,vUv+d*3.294).rgb+texture2D(t,vUv-d*3.294).rgb)*.0945; c+=(texture2D(t,vUv+d*5.176).rgb+texture2D(t,vUv-d*5.176).rgb)*.0104; gl_FragColor=vec4(min(c,vec3(20.)),1.); }` });
-    this.out = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { t0: { value: this.room.texture }, t1: { value: this.lv[0].a.texture }, t2: { value: this.lv[1].a.texture }, t3: { value: this.lv[2].a.texture }, blur: { value: 0 }, dim: { value: 0 }, asp: { value: 1 } }, vertexShader: VS, fragmentShader: `
-      varying vec2 vUv; uniform sampler2D t0,t1,t2,t3; uniform float blur,dim,asp;
+    this.out = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { t0: { value: this.room.texture }, t1: { value: this.lv[0].a.texture }, t2: { value: this.lv[1].a.texture }, t3: { value: this.lv[2].a.texture }, blur: { value: 0 }, dim: { value: 0 }, ex: { value: 1 }, mb: { value: 0 }, asp: { value: 1 } }, vertexShader: VS, fragmentShader: `
+      varying vec2 vUv; uniform sampler2D t0,t1,t2,t3; uniform float blur,dim,asp,ex,mb;
       float rnd(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
-      void main(){ float l=blur*3.; vec3 a=texture2D(t0,vUv).rgb,b=texture2D(t1,vUv).rgb,c=texture2D(t2,vUv).rgb,d=texture2D(t3,vUv).rgb;
+      void main(){ float l=blur*3.; vec3 a=vec3(0.); if(mb>.0008){ float j=rnd(gl_FragCoord.xy)-.5; for(int i=0;i<9;i++) a+=texture2D(t0,vec2(vUv.x,clamp(vUv.y+((float(i)+j)/8.-.5)*mb,.001,.999))).rgb; a/=9.; } else a=texture2D(t0,vUv).rgb; vec3 b=texture2D(t1,vUv).rgb,c=texture2D(t2,vUv).rgb,d=texture2D(t3,vUv).rgb;
         vec3 o=l<1.?mix(a,b,l):l<2.?mix(b,c,l-1.):mix(c,d,l-2.);
         float ld=dot(d,vec3(.3,.6,.1)), lc=dot(c,vec3(.3,.6,.1)); o+=d*max(ld-.62,0.)/max(ld,.01)*.3+c*max(lc-1.1,0.)/max(lc,.01)*.16;
         vec2 q=(vUv-.5)*vec2(min(asp,1.35),1.); float v=dot(q,q); o*=1.-smoothstep(.16,.78,v)*.62;
         o*=mix(1.,min(1.,.24/max(dot(o,vec3(.3,.6,.1)),.01)),dim); o*=mix(1.,.13-.05*smoothstep(0.,.5,v),dim); o=mix(o,o*vec3(1.,.84,.72),dim*.6);
-        gl_FragColor=vec4(o,1.);
+        gl_FragColor=vec4(o*ex,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         gl_FragColor.rgb+=(rnd(gl_FragCoord.xy)-.5)/170.; }` });
   },
+  /* 逐層滑動：每一層停靠點各存一張畫好的圖（含深度），滑動時只投影，不重算光影 */
+  shots: new Map(),
+  initSlide() {
+    this.mid = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 2 });
+    this.copy = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { t: { value: null } }, vertexShader: VS, fragmentShader: 'varying vec2 vUv; uniform sampler2D t; void main(){ gl_FragColor=texture2D(t,vUv); }' });
+    // 形狀照常畫，顏色則從前後兩站的圖投影回來；圖上被擋住的地方（深度對不上）改用另一張
+    this.warp = new THREE.ShaderMaterial({ uniforms: { tA: { value: null }, tB: { value: null }, cA: { value: 0 }, cB: { value: 0 }, cz: { value: 1 }, tn: { value: 1 }, asp: { value: 1 }, m: { value: 0 }, zm: { value: 1 } },
+      vertexShader: 'varying vec3 w; uniform float zm; void main(){ vec4 p=modelMatrix*vec4(position,1.); w=p.xyz; gl_Position=projectionMatrix*viewMatrix*p; gl_Position.xy*=zm; }', fragmentShader: `
+      varying vec3 w; uniform sampler2D tA,tB; uniform float cA,cB,cz,tn,asp,m;
+      vec4 look(sampler2D t, float c, out float ok){ float k=1./(tn*(cz-w.z)); vec2 u=vec2(.5+w.x*k/asp,.5+(w.y-c)*k); vec4 e=texture2D(t,u); float d=abs(32.-(1.-e.a)*64.-w.z);
+        ok=step(.0,u.y)*step(u.y,1.)*(1.-smoothstep(1.6,3.2,d)); return e; }
+      // 兩張圖都看不到的背景：上下交替找最近的同深度像素
+      vec3 near(sampler2D t, float c){ float k=1./(tn*(cz-w.z)); vec2 u=vec2(.5+w.x*k/asp,.5+(w.y-c)*k); vec4 o=texture2D(t,u);
+        for(int i=1;i<13;i++){ float f=float(i); vec4 e=texture2D(t,u+vec2(0.,(mod(f,2.)<.5?-1.:1.)*ceil(f*.5)*.0095)); if(abs(32.-(1.-e.a)*64.-w.z)<3.5) return e.rgb; } return o.rgb; }
+      float hid(float c){ float v=(w.y-c)/(tn*(cz-w.z)); return abs(v)>.5?9e3:abs(c-cameraPosition.y); }
+      void main(){ float a,b,k=smoothstep(.25,.75,m); vec4 A=look(tA,cA,a), B=look(tB,cB,b); a*=1.001-k; b*=k+.001; float n=a+b; gl_FragColor=vec4(n>4e-4?(A.rgb*a+B.rgb*b)/n:hid(cA)<hid(cB)?near(tA,cA):near(tB,cB),1.); }` });
+  },
+  snap(i) {
+    const y = rail.stops[i], cy = camera.position.y, ly = lampFill.position.y; let o = this.shots.get(i);
+    if (!o) { if (this.shots.size >= 3) { const far = [...this.shots.keys()].sort((a, b) => Math.abs(rail.stops[b] - rail.y) - Math.abs(rail.stops[a] - rail.y))[0]; o = this.shots.get(far); this.shots.delete(far); } else o = { rt: new THREE.WebGLRenderTarget(this.room.width, this.room.height, { type: THREE.HalfFloatType, depthBuffer: false }) }; this.shots.set(i, o); }
+    camera.position.y = y; lampFill.position.y = y + 30; renderer.setRenderTarget(this.room); renderer.clear(); renderer.render(scene, camera);
+    this.copy.uniforms.t.value = this.room.texture; blit(this.copy, o.rt); camera.position.y = cy; lampFill.position.y = ly; camera.updateMatrixWorld(); o.ver = Room.ver; return o;
+  },
+  shot(i) { const o = this.shots.get(i); return o && o.ver === Room.ver ? o : this.snap(i); },
+  /* 停在某一層：直接顯示那張圖 */
+  still(i) { const o = this.shot(i); this.out.uniforms.t0.value = o.rt.texture; this.chain(o.rt.texture, true); },
+  /* 閒著時先把上下兩層畫好，等手指來 */
+  ahead() { if (performance.now() - (this.last || 0) < 260) return; for (const j of [rail.i + 1, rail.i - 1]) if (j >= 0 && j < rail.stops.length && this.shots.get(j)?.ver !== Room.ver) { this.snap(j); this.last = performance.now(); return; } },
+  slide() {
+    const S = rail.stops, y = rail.y; let k = 0; while (k < S.length - 2 && y < S[k + 1]) k++;
+    const A = this.shot(k), B = this.shot(k + 1), u = this.warp.uniforms, w = rail.wave();
+    u.tA.value = A.rt.texture; u.tB.value = B.rt.texture; u.cA.value = S[k]; u.cB.value = S[k + 1]; u.asp.value = camera.aspect; u.m.value = clamp((S[k] - y) / (S[k] - S[k + 1]), 0, 1);
+    u.cz.value = camera.position.z; u.tn.value = 2 * Math.tan(FOV * Math.PI / 360); u.zm.value = 1 + w * .035; this.out.uniforms.ex.value = 1 - w * .12;
+    // 快門約 1/30 秒；中段最快約糊 24px，起步和到站時自然清晰
+    this.out.uniforms.mb.value = calm ? 0 : Math.min(.05, Math.abs(rail.a?.v || 0) / view.vis * .034);
+    scene.overrideMaterial = this.warp; renderer.setRenderTarget(this.mid); renderer.clear(); renderer.render(scene, camera); scene.overrideMaterial = null; this.chain(this.mid.texture, true); this.out.uniforms.t0.value = this.mid.texture; this.show();
+  },
   /* lo＝移動中用的低解析版本，像素密度約 1.2 倍 */
-  size(w, h) { this.q = this.q0 = clamp(1.2 / Room.dpr, .5, 1); this.room.setSize(w, h); this.fit(); for (const l of this.lv) for (const r of [l.a, l.b]) r.setSize(Math.max(2, w / l.k | 0), Math.max(2, h / l.k | 0)); this.out.uniforms.asp.value = w / h; },
+  size(w, h) { this.q = this.q0 = clamp(1.2 / Room.dpr, .5, 1); this.room.setSize(w, h); this.fit(); if (rail.on) { this.mid.setSize(Math.round(w * .7), Math.round(h * .7)); this.shots.forEach(o => o.rt.dispose()); this.shots.clear(); } for (const l of this.lv) for (const r of [l.a, l.b]) r.setSize(Math.max(2, w / l.k | 0), Math.max(2, h / l.k | 0)); this.out.uniforms.asp.value = w / h; },
   fit() { this.lo.setSize(Math.round(this.room.width * this.q), Math.round(this.room.height * this.q)); },
   capture(full) {
     const R = full ? this.room : this.lo, skip = !focus?.out; this.out.uniforms.t0.value = R.texture;     // skip：沒有要模糊時不算第一層
     renderer.setRenderTarget(R); renderer.clear(); renderer.render(scene, camera);
-    let src = R.texture;
+    this.chain(R.texture, skip);
+  },
+  chain(src, skip) {
     for (const l of this.lv) { if (skip && l.k === 2) continue; const u = this.blur.uniforms; for (const [s, t, x, y] of [[src, l.b, 1, 0], [l.b.texture, l.a, 0, 1]]) { u.t.value = s; u.d.value.set(x / l.a.width, y / l.a.height); blit(this.blur, t); } src = l.a.texture; }
   },
   show() { renderer.setRenderTarget(null); QUAD.material = this.out; renderer.render(qScene, qCam); renderer.clearDepth(); renderer.render(solo, camera); }
@@ -1142,6 +1200,7 @@ const Snd = {
   play(k) { const c = this.wake(); if (!c) return; const t = c.currentTime + .01;
     if (k === 'pull') { this.noise(t, .46, 520, 1500, .9, .2, .07); this.noise(t + .04, .36, 2600, 4200, 1.4, .05, .06); this.thump(t + .4, 120, .08, .1); }
     if (k === 'lamp') { this.noise(t, .03, 3200, 2200, 2, .35, .002); this.thump(t + .012, 210, .12, .06); }
+    if (k === 'glide') { this.noise(t, .8, 240, 620, .7, .09, .3); this.thump(t + .74, 88, .1, .14); }
     if (k === 'back') { this.noise(t, .42, 1500, 480, .9, .17, .05); }
     if (k === 'thud') { this.thump(t, 96, .42, .2); this.noise(t, .09, 700, 260, .8, .3, .004); }
     if (k === 'lid') { this.noise(t, .55, 260, 2400, .6, .26, .2); this.noise(t + .12, .7, 5200, 2400, .5, .06, .12, 'highpass'); this.thump(t + .3, 170, .16, .13); [523, 784, 1175].forEach((f, i) => this.chime(t + .42 + i * .07, f, .035)); }
@@ -1157,8 +1216,30 @@ const PW = { king: 7, queen: 6.4, rook: 6, pawn: 5, books: 20, hourglass: 7.4, a
 const view = { w: 1, h: 1, vis: 95, pxcm: 9, y0: 0, y1: 0, dist: 100 }, ptr = { x: 0, y: 0, sx: 0, sy: 0, over: false };
 let addCard, addAt = null, hot = null, focus = null, lamp = 0;
 
+/* ── 觸控裝置的逐層軌道：手指只決定往哪一層，移動由動畫負責 ── */
+const rail = {
+  on: matchMedia('(hover:none)').matches, stops: [0], i: 0, y: 0, busy: false, a: null, pull: 0,
+  /* 從楣板到櫃座，平均切成一層一站 */
+  plan() { const d = view.y0 - view.y1, n = d > 2 ? Math.max(1, Math.round(d / PY)) : 0; this.stops = Array.from({ length: n + 1 }, (_, k) => n ? lerp(view.y0, view.y1, k / n) : view.y0); this.i = Math.min(this.i, n); this.y = this.stops[this.i]; this.a = null; this.pull = 0; this.busy = false; this.mark(); },
+  go(j) {
+    j = clamp(j, 0, this.stops.length - 1); if (focus || (j === this.i && !this.pull)) return; const moved = j !== this.i;
+    if (Room.dirty) { Room.shade(); Room.ver++; }
+    const v = this.a ? this.a.v : 0; this.a = { y0: this.y, y1: this.stops[j], v0: v, v, t: 0, T: calm ? .01 : !moved ? .35 : Math.abs(this.stops[j] - this.y) > PY * 1.6 ? 1.3 : .95, big: moved }; this.i = j; this.pull = 0; this.busy = true;
+    if (moved) { Snd.play('glide'); $('next').classList.add('away'); }
+  },
+  wave() { return this.a?.big ? Math.sin(Math.PI * clamp(this.a.t, 0, 1)) : 0; },
+  step(dt) {
+    const a = this.a; if (!a) { this.y = this.stops[this.i] + this.pull; return this.y; }
+    a.t = Math.min(1, a.t + dt / a.T); const t = a.t, u = 1 - t, was = this.y;
+    this.y = a.y0 * (1 + 2 * t) * u * u + a.v0 * a.T * t * u * u + a.y1 * t * t * (3 - 2 * t); a.v = dt ? (this.y - was) / dt : a.v;
+    if (t >= 1) { this.y = this.stops[this.i]; this.a = null; this.busy = false; FX.out.uniforms.ex.value = 1; FX.out.uniforms.mb.value = 0; if (!Room.dirty) FX.still(this.i); this.mark(); } return this.y;
+  },
+  /* 箭頭：還有下一層就朝下，到底了就朝上帶回最上層 */
+  mark() { const b = $('next'), end = this.i === this.stops.length - 1; b.hidden = !this.on || this.stops.length < 2; b.classList.toggle('up', end); b.classList.remove('away', 'nudge'); void b.offsetWidth; if (!end) b.classList.add('nudge'); b.setAttribute('aria-label', end ? '回到最上層' : '往下一層'); },
+  next() { this.go(this.i === this.stops.length - 1 ? 0 : this.i + 1); }
+};
 const Room = {
-  boxes: new Map(), dirty: true, sig: '',
+  boxes: new Map(), dirty: true, sig: '', ver: 0,
   /* 資料變動 → 更新盒子 */
   sync() {
     const ids = new Set(Store.games.map(g => g.id));
@@ -1219,8 +1300,8 @@ const Room = {
     this.dpr ??= Math.min(devicePixelRatio || 1, 2); renderer.setPixelRatio(this.dpr); renderer.setSize(w, h, false); FX.size(Math.round(w * this.dpr), Math.round(h * this.dpr)); BU.pr.value = this.dpr;
     camera.aspect = asp; view.dist = view.vis / 2 / Math.tan(FOV * Math.PI / 360); camera.far = 700; camera.updateProjectionMatrix(); this.sig = ''; this.layout(); this.lens();
   },
-  lens() { view.y0 = cab.H + (view.vis > 90 ? 9 : 5) - view.vis / 2; view.y1 = Math.min(view.y0, view.vis / 2 - 5); $('track').style.height = Math.round(view.h + (view.y0 - view.y1) * view.pxcm) + 'px'; this.dirty = true; },
-  showGame(b) { const y = clamp(b.slot.y, view.y1, view.y0); scrollTo({ top: (view.y0 - y) * view.pxcm, behavior: calm ? 'auto' : 'smooth' }); },
+  lens() { view.y0 = cab.H + (view.vis > 90 ? 9 : 5) - view.vis / 2; view.y1 = Math.min(view.y0, view.vis / 2 - 5); if (rail.on) rail.plan(); else $('track').style.height = Math.round(view.h + (view.y0 - view.y1) * view.pxcm) + 'px'; this.dirty = true; },
+  showGame(b) { if (rail.on) return rail.go(rail.stops.reduce((m, y, k) => Math.abs(y - b.slot.y) < Math.abs(rail.stops[m] - b.slot.y) ? k : m, 0)); const y = clamp(b.slot.y, view.y1, view.y0); scrollTo({ top: (view.y0 - y) * view.pxcm, behavior: calm ? 'auto' : 'smooth' }); },
   list() {
     $('list').replaceChildren(...Store.games.map(g => { const b = document.createElement('button'); b.textContent = `${g.name}${g.nameEn ? ' ' + g.nameEn : ''}`; b.onclick = () => startFocus(this.boxes.get(g.id)); b.onfocus = () => { if (!b.matches(':focus-visible')) return; const x = this.boxes.get(g.id); setHot(x); this.showGame(x); }; b.onblur = () => setHot(null); return b; }));
   }
@@ -1249,10 +1330,24 @@ document.addEventListener('pointerleave', () => { if (!focus) setHot(null); });
 // 要綁在畫布本身：iOS Safari 不會把一般元素的點擊往上送到 window
 $('stage').addEventListener('click', e => { if (focus || document.querySelector('dialog[open]') || !Room.started) return; const h = pick(e.clientX, e.clientY, matchMedia('(hover:none)').matches ? .9 : .2); if (h === 'add') openForm(); else if (h) startFocus(h); });
 
+if (rail.on) {
+  let g = null, tapOff = 0; const el = $('stage');
+  /* 手指一動就先跟著移一點點，滑過 34px 就交給動畫 */
+  const track = (node, any) => {
+    node.addEventListener('pointerdown', e => { if (focus || !Room.started) return; if (g) return end(); g = { id: e.pointerId, y: e.clientY, x: e.clientX }; });
+    node.addEventListener('pointermove', e => { if (!g || g.id !== e.pointerId) return; const dy = e.clientY - g.y, dir = any ? 1 : -Math.sign(dy), to = rail.i + dir, can = to >= 0 && to < rail.stops.length;
+      if (Math.abs(dy) > 34 && Math.abs(dy) > Math.abs(e.clientX - g.x)) { g = null; tapOff = performance.now(); any ? rail.next() : can ? rail.go(to) : rail.pull && rail.go(rail.i); return; }
+      if (!rail.a && !any) { rail.pull = can && Math.abs(dy) > 5 ? dy / view.pxcm * .35 : 0; rail.busy = rail.pull !== 0; if (!rail.busy && !Room.dirty) FX.still(rail.i); } });
+    const end = () => { if (!g) return; g = null; if (rail.pull) { tapOff = performance.now(); rail.go(rail.i); } }; node.addEventListener('pointerup', end); node.addEventListener('pointercancel', end);
+  };
+  track(el, false); track($('next'), true); el.addEventListener('click', e => { if (performance.now() - tapOff < 450) e.stopImmediatePropagation(); }, true);
+  $('next').addEventListener('click', () => { if (performance.now() - tapOff > 450) rail.next(); });
+}
+
 /* ── 抽盒／放回／開盒：全部由 p（抽出進度）與 o（開蓋進度）決定，隨時可反向 ── */
 const eio = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2, eo = t => 1 - Math.pow(1 - t, 3);
 function startFocus(b) {
-  if (!b?.slot || document.querySelector('dialog[open]')) return; if (focus) return;
+  if (!b?.slot || document.querySelector('dialog[open]')) return; if (focus || rail.busy) return;
   setHot(null); b.want = 0; focus = { box: b, p: 0, dir: 1, o: 0, od: 0, rx: 0, ry: 0, vx: 0, vy: 0, dx: 0, dy: 0, t: 0, h0: b.hover, last: document.activeElement };
   const z0 = b.slot.z + b.hover * 4.2; focus.z0 = z0; fillPlate(b.g); $('inspect').classList.add('on'); document.body.classList.add('locked'); $('list').inert = $('tools').inert = true; $('tip').classList.remove('on'); target();
   focus.zc = SPINE_Z + 8 + b.sz.W / 2; b.paint(MID); Snd.play('pull');
@@ -1333,7 +1428,7 @@ let last = 0, tick = 0, intro = 0, slow = 16; const LED = U.uLed.value.clone();
 function step(dt) {
   BU.time.value += calm ? 0 : dt;
   if (Room.started && intro < 1) { intro = Math.min(1, intro + dt / (calm ? .2 : 1.7)); const f = calm ? 1 : intro < .16 ? .35 * (Math.sin(intro * 190) > 0) : intro < .24 ? .12 : smooth(.2, 1, intro) * (intro < .5 && Math.sin(intro * 160) > .86 ? .6 : 1); U.uLed.value.copy(LED).multiplyScalar(f); M.led.color.setRGB(5.2, 3.5, 1.7).multiplyScalar(f); Room.dirty = true; }
-  if (!focus) { const sx = damp(ptr.sx, calm || phone ? 0 : ptr.x, 5, dt, .004), sy = damp(ptr.sy, calm || phone ? 0 : ptr.y, 5, dt, .004), y = clamp(view.y0 - scrollY / view.pxcm, Math.min(view.y0, view.y1) - 6, view.y0 + 6); if (sx !== ptr.sx || sy !== ptr.sy || y !== view.sy) Room.dirty = true; ptr.sx = sx; ptr.sy = sy; view.sy = y; view.cx = sx * 5; view.cy = y - sy * 2.4; }
+  if (!focus) { const sx = damp(ptr.sx, calm || phone || rail.on ? 0 : ptr.x, 5, dt, .004), sy = damp(ptr.sy, calm || phone || rail.on ? 0 : ptr.y, 5, dt, .004), y = rail.on ? rail.step(dt) : clamp(view.y0 - scrollY / view.pxcm, Math.min(view.y0, view.y1) - 6, view.y0 + 6); if (!rail.on && (sx !== ptr.sx || sy !== ptr.sy || y !== view.sy)) Room.dirty = true; ptr.sx = sx; ptr.sy = sy; view.sy = y; view.cx = sx * 5; view.cy = y - sy * 2.4; }
   camera.position.set(view.cx || 0, view.cy || 0, SPINE_Z + view.dist); camera.rotation.set(-ptr.sy * .008, ptr.sx * .021, 0); lampFill.position.set(0, (view.cy || 0) + 30, 120); if (!focus) { BU.foc.value.set(0, view.cy || 0, 60); BU.hw.value = view.vis * .5; }
   for (const b of Room.boxes.values()) { if (!b.slot || focus?.box === b) continue; const s = b.slot, h = damp(b.hover, b.want, 9, dt), en = damp(b.enter, 0, 3.4, dt), k = damp(b.kick || 0, 0, 9, dt); const x = damp(b.pos.x, s.x, 7, dt), y = damp(b.pos.y, s.y, 7, dt), z = damp(b.pos.z, s.z, 7, dt);
     if (h !== b.hover || en !== b.enter || x !== b.pos.x || y !== b.pos.y || z !== b.pos.z || k !== (b.kick || 0) || !b.set) { b.hover = h; b.enter = en; b.kick = k; b.pos.set(x, y, z); b.set = true; b.root.position.set(x, y, z + h * 4.2 + en - Math.sin(k * 3) * .25); b.u.uBoost.value = .56 + h * .8; Q[0].setFromAxisAngle(AX[2], s.lean); Q[2].setFromAxisAngle(AX[1], Math.PI / 2); b.root.quaternion.copy(Q[0]).multiply(Q[2]); Room.dirty = true; } }
@@ -1343,14 +1438,16 @@ function step(dt) {
 }
 /* 畫面在動時用低解析重畫，靜止 0.15 秒後補一張全解析 */
 function draw() {
-  if (Room.dirty) { Room.shade(); FX.capture(false); Room.dirty = false; Room.soft = performance.now(); }
-  else if (Room.soft && !focus && performance.now() - Room.soft > 150) { Room.soft = 0; FX.capture(true); }
+  if (rail.busy) return FX.slide();
+  if (Room.dirty) { Room.shade(); FX.capture(false); Room.dirty = false; Room.ver++; Room.soft = performance.now(); }
+  else if (Room.soft && !focus && performance.now() - Room.soft > 150) { Room.soft = 0; rail.on ? FX.still(rail.i) : FX.capture(true); }
+  else if (rail.on && !focus && !Room.soft && rail.stops.length > 1) FX.ahead();
   FX.show();
 }
 function loop(t) {
   requestAnimationFrame(loop); const dt = Math.min(.05, (t - last) / 1000 || .016), raw = t - last; last = t; step(dt); tick++;
-  const busy = Room.dirty || focus; if (!busy && tick % 2) return;             // 靜止時降到一半更新率省電
-  const moving = Room.dirty; draw();
+  const busy = Room.dirty || focus || rail.busy; if (!busy && tick % 2) return;             // 靜止時降到一半更新率省電
+  const moving = Room.dirty && !rail.busy; draw();
   if (moving && Room.started && raw < 200) adapt(raw);
 }
 /* 移動時低於約 53 fps 就再降一點移動解析度；降了也沒變快（例如省電模式鎖 30 fps）就還原、不再調 */
@@ -1409,12 +1506,12 @@ async function start() {
   if (!renderer) { const show = () => { $('vMsg').textContent = '這個瀏覽器沒有開啟 3D 顯示，先用清單進入遊戲：'; $('vList').replaceChildren(...Store.games.filter(g => g.url).map(g => { const l = document.createElement('li'), a = document.createElement('a'); a.href = g.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = g.name; l.append(a); return l; })); }; Store.onChange = show; Store.init(); show(); return; }
   Store.init(); status(); await fontsFor((CFG.title || '') + '新增桌遊' + Store.games.map(g => g.name + g.nameEn).join(''));
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.06; renderer.autoClear = false; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  makeMaterials(); scene.environment = solo.environment = makeEnv(); scene.environmentIntensity = .5; solo.environmentIntensity = .42; scene.background = new THREE.Color('#0a0503'); FX.init(); addCard = makeAddCard(); scene.add(addCard);
+  makeMaterials(); scene.environment = solo.environment = makeEnv(); scene.environmentIntensity = .5; solo.environmentIntensity = .42; scene.background = new THREE.Color('#0a0503'); FX.init(); if (rail.on) { FX.initSlide(); document.body.classList.add('rail'); } addCard = makeAddCard(); scene.add(addCard);
   Room.resize(); Room.sync();
   // 先把聚焦場景的著色器編好，第一次抽盒才不會卡頓。要直接畫到畫布：畫進貼圖會編成另一個版本
   const b = [...Room.boxes.values()][0]; step(0); if (b) { solo.add(b.root); buildInsert(b); spot.target.position.copy(b.root.position); spot.position.copy(b.root.position).add(V3(-13, 80, 52)); renderer.setRenderTarget(null); renderer.render(solo, camera); insert.removeFromParent(); scene.add(b.root); }
   Store.onChange = async () => { await fontsFor(Store.games.map(g => g.name + g.nameEn).join('')); Room.sync(); };
-  scrollTo(0, 0); draw(); $('stage').classList.add('on'); $('veil').classList.add('off'); Room.started = true; Room.sync(); U.uLed.value.multiplyScalar(0);
+  scrollTo(0, 0); draw(); if (rail.on && rail.stops.length > 1) { FX.slide(); FX.shots.forEach(o => { o.ver = -1; }); draw(); } $('stage').classList.add('on'); $('veil').classList.add('off'); Room.started = true; Room.sync(); U.uLed.value.multiplyScalar(0);
   let rt, lw = innerWidth, lh = innerHeight; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (innerWidth === lw && phone && Math.abs(innerHeight - lh) < 140) return; lw = innerWidth; lh = innerHeight; Room.resize(); if (focus) { target(); focus.pc = undefined; } }, 120); });
   $('stage').addEventListener('webglcontextlost', e => { e.preventDefault(); location.reload(); });
   requestAnimationFrame(loop);
