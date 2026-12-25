@@ -1,0 +1,22 @@
+{
+  "說明": "一款遊戲一組大括號，只有 name 必填。players 可寫 \"3-6\"；time 是分鐘；type 可填：陣營推理、策略、合作、派對、家庭、卡牌；color 是書背顏色；cover 可填圖片網址或留空。盒子大小會自動決定。",
+  "games": [
+    {
+      "name": "我的新桌遊",
+      "nameEn": "My New Game",
+      "url": "https://frednotfound.github.io/my-game/",
+      "cover": "",
+      "color": "#173d2e",
+      "players": "3-6",
+      "time": 45,
+      "type": "策略"
+    },
+    {
+      "name": "另一款桌遊",
+      "url": "https://frednotfound.github.io/another-game/",
+      "players": "2",
+      "time": 15,
+      "type": "卡牌"
+    }
+  ]
+}

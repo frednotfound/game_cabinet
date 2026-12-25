@@ -1,0 +1,1399 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>桌遊典藏室</title>
+<meta name="description" content="走進胡桃木書房，從櫃子上抽一盒桌遊來玩。">
+<meta name="theme-color" content="#140a06">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%23321610'/%3E%3Cpath d='M7 6h5v20H7zM14 9h4v17h-4zM20 7h5v19h-5z' fill='%23d9ae62'/%3E%3C/svg%3E">
+
+<!-- ╔══════════════════════════════════════════════════════════════╗
+     ║  設定區：平常只需要改這一塊                                     ║
+     ╚══════════════════════════════════════════════════════════════╝ -->
+<script>
+window.CABINET = {
+  // 櫃子上方黃銅銘牌的文字
+  title:   '桌遊典藏室',
+  titleEn: 'The Game Cabinet',
+
+  // ① 把 Firebase 主控台給你的 config 貼進來就會啟用跨裝置同步。
+  //    留空＝只存在這台裝置的瀏覽器裡，其他功能照常。
+  firebase: {
+    apiKey:            '',
+    authDomain:        '',
+    projectId:         '',
+    storageBucket:     '',
+    messagingSenderId: '',
+    appId:             ''
+  },
+
+  // ② Firestore 裡存放桌遊的集合名稱（可以跟阿瓦隆共用同一個 Firebase 專案）
+  collection: 'cabinet_games',
+
+  // ③ 管理帳號：在 Firebase 後台用這個信箱＋你想要的密碼建立一個使用者。
+  //    網頁上只會問密碼。密碼本身請不要寫在這裡，網頁原始碼所有人都看得到。
+  adminEmail: 'keeper@example.com',
+
+  // ④ 還沒有任何資料時，櫃子上預設擺的桌遊
+  //    cover 可填圖片網址，或同資料夾裡的檔案（例如 'covers/avalon.jpg'）；留空會自動畫一張。
+  //    icon 是書背與盒內徽章的圖案，可填 chalice、bomb、crown、star、compass、tower、
+  //    leaf、hourglass；不填會自動挑選。
+  defaults: [
+    {
+      id: 'avalon', name: '阿瓦隆', nameEn: 'Avalon',
+      url: 'https://frednotfound.github.io/avalon_cardless/',
+      cover: 'covers/avalon.jpg', ratio: 0.75, color: '#1b2f5e', icon: 'chalice',
+      minPlayers: 5, maxPlayers: 10, minutes: 30, type: '陣營推理'
+    },
+    {
+      id: 'timebomb', name: '驚爆倫敦', nameEn: 'Time Bomb',
+      url: 'https://frednotfound.github.io/TimeBomb_cardless/',
+      cover: 'covers/timebomb.jpg', ratio: 0.75, color: '#46285a', icon: 'bomb',
+      minPlayers: 4, maxPlayers: 8, minutes: 15, type: '陣營推理'
+    }
+  ]
+};
+</script>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IM+Fell+Double+Pica&family=Noto+Serif+TC:wght@500;700;900&display=swap">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
+} }
+</script>
+
+<style>
+:root{
+  --umber:#140a06; --walnut:#3a1b10; --brass:#c99a4e; --brass-hi:#f3d493; --brass-lo:#7a5420;
+  --ivory:#f0e2c6; --card:#eadfc4; --ink:#2b1a10; --rule:#a8483c; --oxblood:#6d1a1f;
+  --serif:"IM Fell Double Pica","Noto Serif TC","Songti TC","PMingLiU",serif;
+  --brass-plate:linear-gradient(168deg,#8d6428 0%,#e2bb74 18%,#c4934a 38%,#f0d090 52%,#b9863d 70%,#dcb168 88%,#805822 100%);
+}
+*{box-sizing:border-box}
+html{background:var(--umber);scrollbar-width:none;-webkit-text-size-adjust:100%}
+html::-webkit-scrollbar{display:none}
+body{margin:0;color:var(--ivory);font-family:var(--serif);font-size:16px;line-height:1.6;-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+[hidden]{display:none!important}
+#stage{position:fixed;inset:0;width:100%;height:100vh;height:100lvh;display:block;opacity:0;transition:opacity 1.6s ease}
+#stage.on{opacity:1}
+#track{position:relative;width:1px}
+body.hit{cursor:pointer}
+body.locked{overflow:hidden}
+
+/* 給鍵盤與螢幕閱讀器用的清單 */
+#list{position:fixed;left:0;top:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+/* 開場 */
+#veil{position:fixed;inset:0;display:grid;place-items:center;text-align:center;background:var(--umber);z-index:30;transition:opacity .9s ease;padding:24px}
+#veil.off{opacity:0;pointer-events:none}
+#veil p{margin:0;color:#b98f54;font-size:1.05rem;letter-spacing:.04em}
+#veil ul{list-style:none;margin:20px 0 0;padding:0;display:grid;gap:10px}
+#veil a{color:var(--brass-hi)}
+
+/* 右上角工具 */
+#tools{position:fixed;z-index:10;top:max(14px,env(safe-area-inset-top));right:max(14px,env(safe-area-inset-right));display:flex;gap:10px;transition:opacity .45s ease,visibility .45s}
+body:not(.editable) .edit{display:none!important}
+body.locked #tools{opacity:0;visibility:hidden}
+.knob{height:44px;min-width:44px;padding:0 13px;display:flex;align-items:center;justify-content:center;gap:8px;border-radius:22px;border:1px solid #4f3412;
+  background:var(--brass-plate);color:#2c1806;font-weight:700;text-shadow:0 1px 0 rgba(255,236,190,.55);
+  box-shadow:inset 0 1px 0 rgba(255,244,214,.8),inset 0 -2px 3px rgba(74,44,8,.45),0 3px 8px rgba(0,0,0,.6);transition:filter .2s,transform .12s}
+.knob svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.knob:hover{filter:brightness(1.1)} .knob:active{transform:translateY(1px)}
+.knob[aria-pressed=false] .wave{display:none} .knob[aria-pressed=true] .mute{display:none}
+:focus-visible{outline:3px solid #ffe3a3;outline-offset:3px}
+
+/* 書背提示 */
+#tip{position:fixed;z-index:9;left:0;top:0;pointer-events:none;opacity:0;transition:opacity .18s;padding:5px 14px 6px;background:var(--brass-plate);color:#2a1605;font-weight:700;font-size:.95rem;white-space:nowrap;border-radius:3px;border:1px solid #523614;
+  box-shadow:inset 0 1px 0 rgba(255,244,214,.75),0 6px 16px rgba(0,0,0,.6);text-shadow:0 1px 0 rgba(255,236,190,.5)}
+#tip.on{opacity:1}
+
+/* 聚焦時的面板 */
+#inspect{position:fixed;inset:0;z-index:15;touch-action:none;visibility:hidden;cursor:default}
+#inspect.on{visibility:visible}
+#plate{position:absolute;left:50%;bottom:max(22px,calc(env(safe-area-inset-bottom) + 10px));transform:translate(-50%,16px);opacity:0;transition:opacity .45s ease,transform .55s cubic-bezier(.2,.9,.3,1);width:min(560px,calc(100vw - 28px));display:grid;justify-items:center;gap:14px;pointer-events:none}
+#inspect.ready #plate{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+.nameplate{position:relative;max-width:100%;padding:10px 42px 11px;text-align:center;background:var(--brass-plate);color:#2a1605;border-radius:4px;border:1px solid #4c3110;
+  box-shadow:inset 0 0 0 3px rgba(94,60,16,.0),inset 0 1px 0 rgba(255,246,220,.85),inset 0 -2px 4px rgba(74,44,8,.5),0 10px 26px rgba(0,0,0,.65)}
+.nameplate::before,.nameplate::after{content:"";position:absolute;top:50%;width:11px;height:11px;margin-top:-6px;border-radius:50%;
+  background:linear-gradient(40deg,transparent 43%,#4a2f0d 43% 57%,transparent 57%),radial-gradient(circle at 35% 30%,#ffeec0,#a87630 60%,#5f3f14);box-shadow:0 1px 2px rgba(50,28,4,.8)}
+.nameplate::before{left:14px}.nameplate::after{right:14px}
+.nameplate h2{margin:0;font-size:1.5rem;line-height:1.25;font-weight:900;text-shadow:0 1px 0 rgba(255,238,196,.7);overflow-wrap:anywhere}
+.nameplate h2 span{font-weight:400;font-size:1.15rem;margin-left:.4em}
+.nameplate p{margin:2px 0 0;font-size:.95rem;font-weight:700;text-shadow:0 1px 0 rgba(255,238,196,.55)}
+.nameplate p span+span{margin-left:1.1em}
+.acts{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+.btn{white-space:nowrap;min-height:46px;padding:0 20px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;text-decoration:none;border:1px solid #8a6330;color:var(--ivory);
+  background:linear-gradient(#4a2416,#2a130b);box-shadow:inset 0 1px 0 rgba(255,210,150,.22),0 4px 12px rgba(0,0,0,.55);transition:filter .2s,transform .12s}
+.btn:hover{filter:brightness(1.18)} .btn:active{transform:translateY(1px)}
+.btn.main{border-color:#4c3110;color:#2a1605;background:var(--brass-plate);text-shadow:0 1px 0 rgba(255,238,196,.6);box-shadow:inset 0 1px 0 rgba(255,246,220,.85),0 4px 14px rgba(0,0,0,.6)}
+.btn[disabled]{opacity:.55;cursor:not-allowed;filter:none}
+#hint:empty{display:none}
+#hint{margin:0;color:#e9cf9f;font-size:.95rem;text-align:center;text-shadow:0 1px 4px #000}
+@media (max-height:480px){
+  #plate{bottom:10px;gap:8px;width:max-content;max-width:calc(100vw - 20px);grid-auto-flow:column;align-items:center}
+  .nameplate h2{font-size:1.1rem}.nameplate p{font-size:.85rem}.nameplate{padding:5px 32px;white-space:nowrap}.btn{min-height:44px;padding:0 14px}.acts{flex-wrap:nowrap}
+  #hint{display:none}
+}
+
+/* 圖書館目錄卡：表單與管理 */
+dialog{border:0;padding:0;margin:auto;background:none;color:var(--ink);width:min(760px,calc(100vw - 20px));max-width:none;max-height:calc(100dvh - 20px);overflow:visible}
+dialog::backdrop{background:rgba(12,5,2,.74)}
+dialog[open]{animation:draw .42s cubic-bezier(.2,.9,.25,1)}
+@keyframes draw{from{transform:translateY(46px) rotate(.6deg);opacity:0}}
+.card{position:relative;max-height:calc(100dvh - 20px);overflow:auto;overscroll-behavior:contain;border-radius:5px;padding:24px 28px 22px;
+  background:radial-gradient(120% 90% at 15% 0,rgba(255,250,232,.75),transparent 60%),radial-gradient(90% 60% at 100% 100%,rgba(150,104,48,.3),transparent 70%),var(--card);
+  box-shadow:0 0 0 1px #b49a6c,0 28px 70px rgba(0,0,0,.75)}
+.card h2{margin:0;font-size:1.55rem;font-weight:900;line-height:1.3}
+.card header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;border-bottom:2px solid var(--rule);padding-bottom:10px;margin-bottom:18px}
+.x{flex:none;width:44px;height:44px;margin:-6px -10px 0 0;border:0;background:none;color:var(--ink);font-size:1.7rem;line-height:1;border-radius:50%}
+.x:hover{background:rgba(110,60,20,.14)}
+.card :focus-visible{outline-color:#8a3a2c;outline-offset:2px}
+.form{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:26px}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:14px 18px;align-content:start}
+.f{display:grid;gap:3px;align-content:start;min-width:0}.f.w{grid-column:1/-1}
+.f>label,.f>.lab{font-weight:700;font-size:.95rem}
+.f small{color:#6b4d33;font-size:.85rem;line-height:1.45}
+.f input:not([type=color]):not([type=file]),.f select{width:100%;height:44px;padding:0 4px;border:0;border-bottom:1.5px solid #8e7350;border-radius:0;background:rgba(255,252,240,.38);font-size:16px}
+.f input::placeholder{color:#8b7355}
+.f input:focus,.f select:focus{outline:0;border-bottom-color:var(--rule);background:rgba(255,253,244,.85)}
+.f input[aria-invalid=true]{border-bottom-color:#b3261e;background:#fbe3da}
+.err{color:#9c1f16;font-size:.88rem;font-weight:700}
+.two{display:flex;align-items:center;gap:8px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.sw{width:34px;height:34px;border-radius:3px;border:1px solid rgba(40,18,6,.55);padding:0;box-shadow:inset 0 0 6px rgba(0,0,0,.35)}
+.sw[aria-pressed=true]{outline:3px solid #a8782f;outline-offset:2px}
+#form{padding-bottom:0}
+#form .foot{position:sticky;bottom:0;z-index:2;margin:18px -28px 0;padding:12px 28px max(16px,env(safe-area-inset-bottom));background:linear-gradient(rgba(222,205,170,.0),#decdaa 9px)}
+input[type=color]{width:44px;height:36px;padding:0;border:1px solid #8e7350;background:none;border-radius:3px}
+.pbtn{min-height:44px;padding:0 16px;border-radius:4px;border:1px solid #8e7350;background:rgba(255,250,234,.65);font-weight:700;display:inline-flex;align-items:center;cursor:pointer;text-align:left}
+.pbtn:hover{background:#fff8e4}
+.pbtn.main{background:linear-gradient(#7f2329,#561217);color:#f8e7c8;border-color:#3d0b0f;box-shadow:inset 0 1px 0 rgba(255,200,170,.3)}
+.pbtn.main:hover{filter:brightness(1.12)}
+.pbtn.danger{color:#8f1d16;border-color:#b5736a}
+.pbtn:disabled{opacity:.55;cursor:default}
+.foot{display:flex;gap:10px;margin-top:20px;align-items:center;flex-wrap:wrap}.foot .sp{flex:1}
+.preview{position:relative;display:grid;justify-items:center;align-content:start;gap:12px}
+.pv{height:270px;width:100%;perspective:900px;display:grid;place-items:center}
+.pv3{position:relative;transform-style:preserve-3d;transform:rotateX(3deg) rotateY(28deg)}
+.pv3 canvas{position:absolute;display:block;box-shadow:0 0 0 .5px rgba(0,0,0,.4)}
+.pv3 #pvS{transform-origin:right center;transform:rotateY(-90deg);right:100%;filter:brightness(.72)}
+.pv3::after{content:"";position:absolute;left:-12%;right:-8%;bottom:-16px;height:22px;background:radial-gradient(closest-side,rgba(50,22,6,.55),transparent);z-index:-1}
+.preview p{margin:0;text-align:center;font-size:.9rem;color:#54381f}
+.mgr{display:grid;gap:22px}
+.mgr section{display:grid;gap:10px;justify-items:start}
+.mgr h3{margin:0;font-size:1.1rem;font-weight:900}
+.mgr p{margin:0;font-size:.97rem;max-width:62ch}
+.mgr code{font-family:ui-monospace,Menlo,monospace;font-size:.86em}
+@media (max-width:640px){
+  .card{padding:16px 16px 18px}
+  #form .foot{margin-inline:-16px;padding-inline:16px}
+  .form{grid-template-columns:1fr;gap:18px}.preview{order:-1}.pv{height:176px}
+  .fields{gap:13px 14px}
+  .knob span{display:none}.knob{padding:0}
+  .nameplate h2{font-size:1.28rem}.btn{padding:0 16px}
+}
+#toast{position:fixed;z-index:60;inset:auto auto max(26px,env(safe-area-inset-bottom)) 50%;width:max-content;height:fit-content;transform:translate(-50%,20px);opacity:0;pointer-events:none;transition:.3s;max-width:min(520px,calc(100vw - 32px));padding:11px 20px;border-radius:4px;background:#2a130b;border:1px solid #a97c3c;color:var(--ivory);box-shadow:0 10px 30px rgba(0,0,0,.7);margin:0}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+#drop{position:fixed;inset:14px;z-index:50;display:grid;place-items:center;border:3px dashed var(--brass);border-radius:8px;background:rgba(20,8,4,.82);font-size:1.4rem;font-weight:700;pointer-events:none}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}#stage,#veil,#plate,#toast{transition-duration:.15s}}
+</style>
+</head>
+<body>
+<canvas id="stage" aria-hidden="true"></canvas>
+<div id="track"></div>
+<nav id="list" aria-label="櫃子上的桌遊"></nav>
+
+<div id="tools">
+  <button class="knob edit" id="bAdd" aria-label="新增桌遊"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>新增桌遊</span></button>
+  <button class="knob edit" id="bMgr" aria-label="匯入與同步"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 12h16M10 8.5h4M10 15.5h4"/></svg><span>匯入與同步</span></button>
+  <button class="knob" id="bKey" aria-label="輸入密碼以管理櫃子" hidden><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3M12 14.5v2"/></svg></button>
+  <button class="knob" id="bSnd" aria-label="音效" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10z"/><path class="wave" d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/><path class="mute" d="m17 10 4 4m0-4-4 4"/></svg></button>
+</div>
+<div id="tip" aria-hidden="true"></div>
+
+<div id="inspect" role="dialog" aria-modal="true" aria-labelledby="iName">
+  <div id="plate">
+    <div class="nameplate"><h2 id="iName"></h2><p id="iInfo"></p></div>
+    <p id="hint" aria-live="polite"></p>
+    <div class="acts">
+      <button class="btn main" id="iOpen">開盒</button>
+      <a class="btn main" id="iGo" target="_blank" rel="noopener" hidden>進入遊戲</a>
+      <button class="btn" id="iBack">放回櫃子</button>
+      <button class="btn edit" id="iEdit">編輯</button>
+    </div>
+  </div>
+</div>
+
+<dialog id="dForm" aria-labelledby="fT">
+  <form class="card" id="form" novalidate>
+    <header><h2 id="fT">新增桌遊</h2><button type="button" class="x" data-close aria-label="關閉">×</button></header>
+    <div class="form">
+      <div class="fields">
+        <div class="f w"><label for="fName">遊戲名稱</label><input id="fName" name="name" maxlength="40" autocomplete="off"><span class="err" id="eName" hidden></span></div>
+        <div class="f w"><label for="fEn">英文名稱（可留空）</label><input id="fEn" name="nameEn" maxlength="60" autocomplete="off"></div>
+        <div class="f w"><label for="fUrl">遊戲網址</label><input id="fUrl" name="url" type="url" inputmode="url" placeholder="https://" autocomplete="off"><span class="err" id="eUrl" hidden></span></div>
+        <div class="f"><span class="lab" id="lP">人數</span><div class="two"><input aria-label="最少人數" id="fMin" type="number" min="1" max="99" inputmode="numeric"><span>到</span><input aria-label="最多人數" id="fMax" type="number" min="1" max="99" inputmode="numeric"></div></div>
+        <div class="f"><label for="fTime">時間（分鐘）</label><input id="fTime" type="number" min="1" max="999" inputmode="numeric"></div>
+        <div class="f w"><label for="fType">類型</label><select id="fType"></select></div>
+        <div class="f w"><span class="lab">封面圖</span>
+          <div class="row"><label class="pbtn" for="fFile" tabindex="0" id="lFile">上傳圖片</label><input id="fFile" type="file" accept="image/*" hidden><button type="button" class="pbtn" id="fClear" hidden>移除封面圖</button></div>
+          <input id="fCover" aria-label="封面圖網址" placeholder="或貼上圖片網址" autocomplete="off"><small id="cNote">不放圖也可以，會依名稱自動畫一張。</small></div>
+        <div class="f w"><span class="lab">書背顏色</span><div class="row" id="sws"></div></div>
+      </div>
+      <div class="preview"><div class="pv"><div class="pv3" id="pv3"><canvas id="pvF"></canvas><canvas id="pvS"></canvas></div></div><p id="pvT"></p></div>
+    </div>
+    <div class="foot"><button type="button" class="pbtn danger" id="fDel" hidden>從櫃子移除</button><span class="sp"></span><button type="button" class="pbtn" data-close>取消</button><button class="pbtn main" id="fSave">放上櫃子</button></div>
+  </form>
+</dialog>
+
+<dialog id="dMgr" aria-labelledby="mT">
+  <div class="card">
+    <header><h2 id="mT">匯入與同步</h2><button type="button" class="x" data-close aria-label="關閉">×</button></header>
+    <div class="mgr">
+      <section><h3>用檔案一次新增多款</h3>
+        <p>下載範本，照格式填好再匯入；也可以把 .json 檔直接拖進網頁。名稱或 id 相同的桌遊會更新，不會重複。</p>
+        <div class="row"><label class="pbtn main" for="mFile" tabindex="0" id="lMFile">匯入 JSON</label><input type="file" id="mFile" accept=".json,application/json" hidden><button class="pbtn" id="mTpl">下載範本</button><button class="pbtn" id="mExp">匯出全部桌遊</button></div>
+      </section>
+      <section><h3>跨裝置同步</h3><p id="sTxt"></p><div class="row"><button class="pbtn" id="sSeed" hidden>把目前的桌遊上傳到雲端</button><button class="pbtn" id="sOut" hidden>鎖上這台裝置</button></div></section>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="dKey" aria-labelledby="kT" style="width:min(400px,calc(100vw - 20px))">
+  <form class="card" id="kForm">
+    <header><h2 id="kT">管理櫃子</h2><button type="button" class="x" data-close aria-label="關閉">×</button></header>
+    <input type="text" name="username" autocomplete="username" hidden id="kUser">
+    <div class="f"><label for="kPw">密碼</label><input id="kPw" type="password" autocomplete="current-password"><span class="err" id="kErr" role="alert" hidden></span><small>解鎖後可以新增與修改桌遊，這台裝置會記住。</small></div>
+    <div class="foot"><span class="sp"></span><button class="pbtn main" id="kGo">解鎖</button></div>
+  </form>
+</dialog>
+
+<div id="drop" hidden>放開以匯入桌遊</div>
+<div id="toast" role="status" popover="manual"></div>
+<div id="veil"><div><p id="vMsg">正在點亮書房的燈</p><ul id="vList"></ul></div></div>
+<script type="module">
+/* ════════════════════════════════════════════════════════════════
+   1. 資料：格式整理、自動盒型、本機儲存、Firestore 同步
+   ════════════════════════════════════════════════════════════════ */
+const CFG = window.CABINET;
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+const TYPES = ['陣營推理', '策略', '合作', '派對', '家庭', '卡牌'];
+const SWATCHES = ['#5a1420', '#12304a', '#173d2e', '#4a2a12', '#3a1f4a', '#7a4a14', '#1d1b1c', '#6b2f1a'];
+const CLOTH_FALLBACK = SWATCHES;
+
+/* 名稱 → 固定數字（FNV-1a）。同一個名稱在任何裝置都得到同一個值。 */
+function hash(str) {
+  let h = 0x811c9dc5;
+  for (const ch of String(str).normalize('NFC').trim().toLowerCase()) { h ^= ch.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; }
+  h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d) >>> 0; h ^= h >>> 12; return h >>> 0;
+}
+function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+/* ── 盒子大小自動對應 ────────────────────────────────────────────
+   時間、人數、類型加總 → 小／中／大盒；名稱雜湊決定同級中的哪個版型
+   與 ±4% 的細微差異；有封面圖時，正面比例跟著圖走。單位：公分。      */
+const FORMATS = {
+  '小盒': [[13, 18.5, 4.6], [14.5, 19.5, 5.2], [15.5, 15.5, 5]],
+  '中盒': [[20, 27, 6.2], [23.5, 23.5, 6.8], [21.5, 28.5, 5.9]],
+  '大盒': [[26.5, 26.5, 8.6], [23, 31, 7.9], [25.5, 29.5, 9.4]]
+};
+function boxSize(g) {
+  const m = g.minutes || 30, p = g.maxPlayers || 4;
+  let s = (m <= 20 ? 0 : m <= 45 ? 1 : m <= 90 ? 2 : 3) + (p <= 2 ? 0 : p <= 6 ? 1 : 2);
+  s += { 卡牌: -1, 派對: -1, 策略: 1, 合作: 1 }[g.type] || 0;
+  const kind = s <= 1 ? '小盒' : s <= 3 ? '中盒' : '大盒';
+  const h = hash(g.name), j = k => 1 + (((h >>> k) & 255) / 255 - .5) * .08;
+  let [W, H, T] = FORMATS[kind][h % 3];
+  if (g.ratio) { const r = clamp(g.ratio, .62, 1.3), a = W * H; W = Math.sqrt(a * r); H = W / r; }
+  const k = Math.min(1, 27 / W, 31.5 / H);
+  return { kind, W: Math.min(27, W * k * j(3)), H: Math.min(31.5, H * k * j(11)), T: T * j(19) };
+}
+
+const httpUrl = v => { try { const u = new URL(String(v).trim(), location.href); return /^https?:$/.test(u.protocol) ? String(v).trim() : ''; } catch { return ''; } };
+const coverOK = v => /^data:image\/(png|jpe?g|webp|gif);/.test(v) || !!httpUrl(v);
+const intIn = (v, a, b) => { const n = Math.round(Number(v)); return Number.isFinite(n) && v !== '' && v != null ? clamp(n, a, b) : null; };
+const uid = () => 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+/* 把任何來源的一筆資料整理成固定格式；沒有名稱就回傳 null */
+function normalize(o) {
+  if (!o || typeof o !== 'object' || !String(o.name ?? '').trim()) return null;
+  const name = String(o.name).trim().slice(0, 40);
+  let min = o.minPlayers, max = o.maxPlayers;
+  const span = String(o.players ?? '').match(/(\d+)\s*(?:[-–~～到]\s*(\d+))?/);
+  if (span) { min ??= span[1]; max ??= span[2] || span[1]; }
+  min = intIn(min, 1, 99); max = intIn(max, 1, 99);
+  if (min && max && min > max) [min, max] = [max, min];
+  const cover = String(o.cover ?? '').trim(), ratio = Number(o.ratio);
+  return {
+    id: String(o.id || uid()).replace(/[\/\s]/g, '-').replace(/^_+/, '').slice(0, 80) || uid(),
+    name, nameEn: String(o.nameEn ?? '').trim().slice(0, 60),
+    url: o.url ? httpUrl(o.url) : '', cover: cover && coverOK(cover) ? cover : '',
+    color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color.toLowerCase() : CLOTH_FALLBACK[hash(name) % CLOTH_FALLBACK.length],
+    minPlayers: min || max, maxPlayers: max || min, minutes: intIn(o.minutes ?? String(o.time ?? '').match(/\d+/)?.[0], 1, 999),
+    type: TYPES.includes(o.type) ? o.type : '', icon: /^[a-z]{2,12}$/.test(o.icon ?? '') ? o.icon : '', ratio: ratio > .2 && ratio < 5 ? Math.round(ratio * 1000) / 1000 : null,
+    createdAt: Number(o.createdAt) || Date.now()
+  };
+}
+
+const LS = 'game-cabinet-v1';
+const Store = {
+  games: [], onChange: () => {}, onStatus: () => {},
+  cloud: { on: !!(CFG.firebase?.apiKey && CFG.firebase?.projectId), live: false, seeded: null, user: null, error: '' },
+  init() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(LS)); } catch {}
+    this.games = (Array.isArray(saved) ? saved : CFG.defaults).map((g, i) => normalize({ createdAt: i + 1, ...g })).filter(Boolean);
+    if (this.cloud.on) this.connect();
+  },
+  cache() { try { localStorage.setItem(LS, JSON.stringify(this.games)); return true; } catch { return false; } },
+  async connect() {
+    const V = 'https://www.gstatic.com/firebasejs/12.0.0/';
+    try {
+      const [A, F] = await Promise.all([import(V + 'firebase-app.js'), import(V + 'firebase-firestore.js')]);
+      // 用獨立的名稱，登入狀態才不會和同網域的其他遊戲（例如阿瓦隆）混在一起
+      const app = A.initializeApp(CFG.firebase, 'game-cabinet');
+      this.F = F;
+      try { this.db = F.initializeFirestore(app, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) }); }
+      catch { this.db = F.getFirestore(app); }
+      this.col = F.collection(this.db, CFG.collection || 'cabinet_games');
+      F.onSnapshot(this.col, { includeMetadataChanges: true }, snap => {
+        const seeded = snap.docs.some(d => d.id === '_meta');
+        this.cloud.live = !snap.metadata.fromCache; this.cloud.error = '';
+        if (seeded || this.cloud.live) this.cloud.seeded = seeded;
+        if (seeded) {
+          this.games = snap.docs.filter(d => d.id !== '_meta').map(d => normalize({ ...d.data(), id: d.id })).filter(Boolean)
+            .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
+          this.cache(); this.onChange();
+        }
+        this.onStatus();
+      }, e => this.fail(e));
+      const U = this.U = await import(V + 'firebase-auth.js');
+      this.auth = U.getAuth(app);
+      U.onAuthStateChanged(this.auth, u => { this.cloud.user = u?.email?.toLowerCase() === CFG.adminEmail.toLowerCase() ? u : null; this.onStatus(); });
+    } catch (e) { this.fail(e); }
+  },
+  fail(e) {
+    console.warn('[同步]', e);
+    this.cloud.live = false;
+    this.cloud.error = e?.code === 'permission-denied' ? 'Firestore 規則不允許讀取，請照 README 的規則更新。' : '連不上雲端，請檢查網路和 Firebase 設定。';
+    this.onStatus();
+  },
+  /* 沒接 Firebase 時只會改到自己這台瀏覽器，所以不用密碼 */
+  get canEdit() { return !this.cloud.on || !!this.cloud.user; },
+  async unlock(password) {
+    if (!this.auth) throw Error(this.cloud.error || '還在連線到雲端，請稍候再試一次。');
+    try { await this.U.signInWithEmailAndPassword(this.auth, CFG.adminEmail, password); }
+    catch (e) {
+      const c = e?.code || '';
+      throw Error(/invalid-credential|wrong-password|user-not-found|missing-password/.test(c) ? '密碼不對，請再試一次。'
+        : /too-many/.test(c) ? '試太多次了，請過幾分鐘再試。'
+        : /operation-not-allowed|configuration-not-found/.test(c) ? 'Firebase 還沒開啟「電子郵件／密碼」登入，請照 README 第 3 步設定。'
+        : '沒辦法驗證密碼，請檢查網路後再試。');
+    }
+  },
+  lock() { return this.U.signOut(this.auth); },
+  /* 寫入：put＝新增或更新的清單，del＝要移除的 id */
+  async write(put = [], del = []) {
+    if (!this.cloud.on) {
+      const before = this.games, map = new Map(before.map(g => [g.id, g]));
+      put.forEach(g => map.set(g.id, g)); del.forEach(id => map.delete(id));
+      this.games = [...map.values()].sort((a, b) => a.createdAt - b.createdAt);
+      if (!this.cache()) { this.games = before; throw Error('這台裝置的儲存空間滿了。請把封面圖改成網址，或啟用 Firebase 同步。'); }
+      this.onChange(); return;
+    }
+    if (!this.db) throw Error(this.cloud.error || '還在連線到雲端，請稍候再試一次。');
+    if (!this.canEdit) throw Error('請先點右上角的鎖頭輸入密碼。');
+    if (this.cloud.seeded === null) throw Error('還沒收到雲端資料，請確認網路後再試一次。');
+    const F = this.F, ops = [];
+    if (!this.cloud.seeded) {
+      const ids = new Set([...put.map(g => g.id), ...del]);
+      put = [...this.games.filter(g => !ids.has(g.id)), ...put]; del = [];
+    }
+    put.forEach(({ id, ...g }) => ops.push(b => b.set(F.doc(this.col, id), g)));
+    del.forEach(id => ops.push(b => b.delete(F.doc(this.col, id))));
+    ops.push(b => b.set(F.doc(this.col, '_meta'), { seeded: true }));
+    const jobs = [];
+    for (let i = 0; i < ops.length; i += 12) { const b = F.writeBatch(this.db); ops.slice(i, i + 12).forEach(f => f(b)); jobs.push(b.commit()); }
+    /* 離線時 commit 會一直等到恢復連線；本機畫面已先更新，所以最多等 4 秒 */
+    try { await Promise.race([Promise.all(jobs), new Promise(r => setTimeout(r, 4000))]); }
+    catch (e) { throw Error(e?.code === 'permission-denied' ? '雲端拒絕寫入。請確認 Firestore 規則裡的信箱和 adminEmail 相同。' : '寫入雲端失敗，請稍後再試。'); }
+  }
+};
+
+const TEMPLATE = {
+  說明: '一款遊戲一組大括號，只有 name 必填。players 可寫 "3-6"；time 是分鐘；type 可填：' + TYPES.join('、') + '；color 是書背顏色；cover 可填圖片網址或留空。盒子大小會自動決定。',
+  games: [
+    { name: '我的新桌遊', nameEn: 'My New Game', url: 'https://frednotfound.github.io/my-game/', cover: '', color: '#173d2e', players: '3-6', time: 45, type: '策略' },
+    { name: '另一款桌遊', url: 'https://frednotfound.github.io/another-game/', players: '2', time: 15, type: '卡牌' }
+  ]
+};
+async function importFile(file) {
+  let data;
+  try { data = JSON.parse((await file.text()).replace(/^\uFEFF/, '')); }
+  catch (e) { throw Error('這個檔案不是正確的 JSON。常見原因是少了逗號或引號，請對照範本檢查。'); }
+  const list = Array.isArray(data) ? data : data?.games;
+  if (!Array.isArray(list)) throw Error('檔案裡找不到 games 清單，請對照範本的格式。');
+  const byId = new Map(Store.games.map(g => [g.id, g])), byName = new Map(Store.games.map(g => [g.name, g]));
+  const put = new Map(); let added = 0, updated = 0, skipped = 0, t = Date.now();
+  for (const raw of list) {
+    const g = normalize(raw);
+    if (!g) { skipped++; continue; }
+    const old = (raw.id && byId.get(g.id)) || byName.get(g.name);
+    if (old) {
+      const given = Object.fromEntries(Object.entries(raw).filter(([, v]) => v !== '' && v != null));
+      const m = normalize({ ...old, ...(given.players ? { minPlayers: null, maxPlayers: null } : {}), ...(given.time ? { minutes: null } : {}), ...(given.cover && given.cover !== old.cover ? { ratio: null } : {}), ...given, id: old.id, createdAt: old.createdAt });
+      put.set(m.id, m); updated++;
+    } else { g.createdAt = t++; put.set(g.id, g); byName.set(g.name, g); added++; }
+  }
+  if (!put.size) throw Error('沒有可匯入的桌遊。每一款都需要填 name。');
+  await Store.write([...put.values()]);
+  return `新增 ${added} 款、更新 ${updated} 款` + (skipped ? `，略過 ${skipped} 筆沒有名稱的資料` : '');
+}
+function download(name, obj) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' }));
+  a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+/* ════════════════════════════════════════════════════════════════
+   2. 盒面印刷：封面、書背、燙金。每張圖同時畫兩層：
+      c＝顏色；m＝材質（綠＝粗糙度、藍＝金屬度），燙金處才會真的反光
+   ════════════════════════════════════════════════════════════════ */
+const CJK = '"Noto Serif TC","Songti TC","PMingLiU",serif', LAT = '"IM Fell Double Pica","Noto Serif TC",serif';
+const PAPER = 'rgb(0,138,0)', METAL = 'rgb(0,84,196)';
+const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
+const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+const mixc = (a, b, t) => { const A = rgb(a), B = rgb(b); return '#' + A.map((v, i) => Math.round(lerp(v, B[i], t)).toString(16).padStart(2, '0')).join(''); };
+const lum = hex => { const [r, g, b] = rgb(hex); return (r * .3 + g * .59 + b * .11) / 255; };
+
+class Print {
+  constructor(w, h, W, H) {            // w,h：畫布像素；W,H：作圖座標
+    this.cv = canvas(w, h); this.mv = canvas(w, h); this.W = W; this.H = H;
+    this.c = this.cv.getContext('2d'); this.m = this.mv.getContext('2d');
+    for (const x of [this.c, this.m]) { x.scale(this.cv.width / W, this.cv.height / H); x.lineJoin = 'round'; x.lineCap = 'round'; }
+    this.m.fillStyle = PAPER; this.m.fillRect(0, 0, W, H);
+    const g = this.gold = this.c.createLinearGradient(0, 0, W, H);
+    [['0', '#b98a3e'], ['.22', '#f0d08c'], ['.42', '#c2924a'], ['.6', '#f6dc9e'], ['.8', '#b5853a'], ['1', '#e3bd74']].forEach(s => g.addColorStop(+s[0], s[1]));
+  }
+  ink(col, f) { this.c.save(); this.c.fillStyle = this.c.strokeStyle = col; f(this.c); this.c.restore();
+                this.m.save(); this.m.fillStyle = this.m.strokeStyle = PAPER; f(this.m); this.m.restore(); }
+  foil(f) { this.c.save(); this.c.fillStyle = this.c.strokeStyle = this.gold; f(this.c); this.c.restore();
+            this.m.save(); this.m.fillStyle = this.m.strokeStyle = METAL; f(this.m); this.m.restore(); }
+  only(f) { this.c.save(); f(this.c); this.c.restore(); }
+  /* 紙張顆粒、邊緣磨白 */
+  wear(seed, edge = .5) {
+    const r = rng(seed), { W, H } = this, k = Math.min(W, H);
+    this.only(c => {
+      for (let i = 0; i < 900; i++) { c.fillStyle = r() < .5 ? 'rgba(255,240,210,.035)' : 'rgba(0,0,0,.05)'; const s = k * (.001 + r() * .004); c.fillRect(r() * W, r() * H, s * (1 + r() * 3), s); }
+      c.strokeStyle = 'rgba(255,232,196,.17)';
+      for (let i = 0; i < 70 * edge; i++) { const t = r(), side = r() * 4 | 0, l = k * (.01 + r() * .06), o = r() * k * .006; c.lineWidth = k * (.001 + r() * .004); c.beginPath();
+        if (side < 2) { const y = side ? H - o : o; c.moveTo(t * W, y); c.lineTo(t * W + l, y); } else { const x = side > 2 ? W - o : o; c.moveTo(x, t * H); c.lineTo(x, t * H + l); } c.stroke(); }
+    });
+  }
+}
+const circ = (x, cx, cy, r) => { x.beginPath(); x.arc(cx, cy, r, 0, 7); };
+const poly = (x, pts) => { x.beginPath(); pts.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.closePath(); };
+
+/* 徽記：全部畫在以 (0,0) 為中心、半徑約 1 的範圍 */
+const GLYPH = {
+  chalice(x) {
+    x.beginPath(); x.moveTo(-.62, -.86); x.bezierCurveTo(-.62, -.1, -.34, .06, -.1, .13); x.lineTo(-.09, .5); x.bezierCurveTo(-.12, .68, -.46, .7, -.5, .86);
+    x.lineTo(.5, .86); x.bezierCurveTo(.46, .7, .12, .68, .09, .5); x.lineTo(.1, .13); x.bezierCurveTo(.34, .06, .62, -.1, .62, -.86); x.closePath(); x.fill();
+    x.beginPath(); x.ellipse(0, .3, .2, .09, 0, 0, 7); x.fill();
+  },
+  bomb(x) {
+    circ(x, 0, .16, .66); x.lineWidth = .1; x.stroke();
+    x.fillRect(-.17, -.68, .34, .2);
+    x.lineWidth = .075; x.beginPath(); x.moveTo(0, -.68); x.bezierCurveTo(.06, -1, .5, -1.02, .62, -.74); x.stroke();
+    x.lineWidth = .085; x.beginPath(); x.moveTo(0, -.24); x.lineTo(0, .16); x.lineTo(.3, .32); x.stroke();
+    for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; circ(x, Math.cos(a) * .5, .16 + Math.sin(a) * .5, i % 3 ? .025 : .05); x.fill(); }
+  },
+  crown(x) { poly(x, [[-.8, .5], [-.92, -.42], [-.46, .02], [0, -.72], [.46, .02], [.92, -.42], [.8, .5]]); x.fill(); x.fillRect(-.8, .6, 1.6, .16); [[-.92, -.52], [0, -.84], [.92, -.52]].forEach(p => { circ(x, ...p, .1); x.fill(); }); },
+  star(x) { const p = []; for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8 - Math.PI / 2, r = i % 2 ? .26 : i % 4 ? .62 : .98; p.push([Math.cos(a) * r, Math.sin(a) * r]); } poly(x, p); x.fill(); },
+  compass(x) { x.lineWidth = .06; circ(x, 0, 0, .92); x.stroke(); circ(x, 0, 0, .78); x.lineWidth = .025; x.stroke(); for (let i = 0; i < 4; i++) { x.save(); x.rotate(i * Math.PI / 2); poly(x, [[0, -.72], [.15, -.15], [0, 0], [-.15, -.15]]); x.fill(); x.restore(); } },
+  tower(x) { poly(x, [[-.55, .9], [-.45, -.3], [-.62, -.3], [-.62, -.8], [-.36, -.8], [-.36, -.58], [-.13, -.58], [-.13, -.8], [.13, -.8], [.13, -.58], [.36, -.58], [.36, -.8], [.62, -.8], [.62, -.3], [.45, -.3], [.55, .9], [.18, .9], [.18, .48], [0, .28], [-.18, .48], [-.18, .9]]); x.fill(); },
+  leaf(x) { for (let k = -2; k <= 2; k++) { x.save(); x.translate(0, .7); x.rotate(k * .5); x.beginPath(); x.moveTo(0, 0); x.bezierCurveTo(.3, -.5, .22, -1.1, 0, -1.55 + Math.abs(k) * .22); x.bezierCurveTo(-.22, -1.1, -.3, -.5, 0, 0); x.fill(); x.restore(); } x.fillRect(-.04, .66, .08, .3); },
+  hourglass(x) { x.fillRect(-.66, -.94, 1.32, .15); x.fillRect(-.66, .79, 1.32, .15); x.lineWidth = .07; x.beginPath(); x.moveTo(-.48, -.78); x.bezierCurveTo(-.48, -.2, -.06, -.15, -.06, 0); x.bezierCurveTo(-.06, .15, -.48, .2, -.48, .78); x.moveTo(.48, -.78); x.bezierCurveTo(.48, -.2, .06, -.15, .06, 0); x.bezierCurveTo(.06, .15, .48, .2, .48, .78); x.stroke(); x.beginPath(); x.moveTo(-.4, .76); x.quadraticCurveTo(0, .1, .4, .76); x.fill(); }
+};
+const GEN = ['crown', 'star', 'compass', 'tower', 'leaf', 'hourglass'];
+const glyphOf = g => Object.hasOwn(GLYPH, g.icon) ? g.icon : GEN[(hash(g.name) >>> 5) % GEN.length];
+const put = (x, name, cx, cy, s, rot = 0) => { x.save(); x.translate(cx, cy); x.rotate(rot); x.scale(s, s); GLYPH[name](x); x.restore(); };
+
+const isCJK = s => /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uac00-\ud7af]/.test(s);
+/* 書背直排：中文逐字往下，西文整串轉 90 度 */
+function vertical(P, text, cx, y0, y1, maxW, style) {
+  const H = y1 - y0;
+  if (isCJK(text)) {
+    const parts = text.match(/[A-Za-z0-9][A-Za-z0-9 '.:&-]*|\s|./gu) || [], unit = p => /^[A-Za-z0-9]{3,}/.test(p) ? p.trim().length * .52 : /\s/.test(p) ? .35 : 1.08;
+    const n = parts.reduce((s, p) => s + unit(p), 0), fs = Math.min(maxW, H / n);
+    let y = y0 + (H - fs * n) / 2;
+    for (const p of parts) { const h = unit(p) * fs; style(x => { x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = `900 ${fs}px ${CJK}`; x.translate(cx, y + h / 2); if (unit(p) !== 1.08 || /[ー—…～（）()「」]/.test(p)) x.rotate(Math.PI / 2); x.fillText(p.trim(), 0, fs * .03); }); y += h; }
+  } else {
+    let fs = maxW * 1.02; P.c.font = `${fs}px ${LAT}`; fs *= Math.min(1, H / P.c.measureText(text).width);
+    style(x => { x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = `${fs}px ${LAT}`; x.translate(cx, (y0 + y1) / 2); x.rotate(Math.PI / 2); x.fillText(text, 0, fs * .04); });
+  }
+}
+function fit(x, text, weight, fam, size, maxW) { x.font = `${weight} ${size}px ${fam}`; const w = x.measureText(text).width; const s = w > maxW ? size * maxW / w : size; x.font = `${weight} ${s}px ${fam}`; return s; }
+
+/* 書背 */
+function drawSpine(g, sz, px = 34) {
+  const W = sz.T * 100 / 7, H = sz.H * 100 / 7, P = new Print(sz.T * px, sz.H * px, W, H), h = hash(g.name), v = h % 3, light = lum(g.color) > .62;
+  P.only(c => {
+    const l = c.createLinearGradient(0, 0, 0, H); l.addColorStop(0, mixc(g.color, '#ffe2b0', .1)); l.addColorStop(.5, g.color); l.addColorStop(1, mixc(g.color, '#000000', .3)); c.fillStyle = l; c.fillRect(0, 0, W, H);
+  });
+  const M = W / 2, dark = mixc(g.color, '#000000', .55);
+  if (v !== 1) P.ink(dark, x => { x.fillRect(0, 0, W, H * .075); x.fillRect(0, H * .925, W, H * .075); });
+  if (v === 2) P.ink(dark, x => x.fillRect(W * .1, H * .29, W * .8, H * .485));
+  P.foil(x => {
+    x.lineWidth = 1.5;
+    if (v === 1) { x.strokeRect(W * .08, W * .08, W * .84, H - W * .16); x.lineWidth = .7; x.strokeRect(W * .13, W * .13, W * .74, H - W * .26); }
+    else for (const y of [H * .075, H * .925]) { x.fillRect(0, y - 1, W, 2); x.fillRect(0, y + (y < H / 2 ? 3.4 : -4.2), W, .8); }
+    for (const y of [H * .27, H * .795]) { x.fillRect(W * .16, y, W * .68, 1.1); poly(x, [[M, y - 4], [M + 4, y + .5], [M, y + 5], [M - 4, y + .5]]); x.fill(); }
+    put(x, glyphOf(g), M, H * .175, Math.min(W * .27, H * .07));
+  });
+  const title = f => light ? P.ink('#2a1408', f) : P.foil(f);
+  vertical(P, g.name, M, H * .3, H * .765, W * .6, title);
+  const n = g.minPlayers ? (g.minPlayers === g.maxPlayers ? `${g.minPlayers}` : `${g.minPlayers}–${g.maxPlayers}`) : '';
+  if (n) title(x => { x.textAlign = 'center'; x.textBaseline = 'middle'; fit(x, n, 400, LAT, W * .28, W * .7); x.fillText(n, M, H * .862); });
+  P.wear(h, .8); return P;
+}
+
+/* 標題帶：中英文書名 */
+function titleBlock(P, g, y, size, sub, col) {
+  const W = P.W, draw = col ? f => P.ink(col, f) : f => P.foil(f);
+  P.only(c => { c.shadowColor = 'rgba(0,0,0,.75)'; c.shadowBlur = size * .22; c.fillStyle = 'rgba(0,0,0,.8)'; c.textAlign = 'center'; c.textBaseline = 'middle'; fit(c, g.name, 900, CJK, size, W * .8); c.fillText(g.name, W / 2, y + size * .04); });
+  draw(x => { x.textAlign = 'center'; x.textBaseline = 'middle'; fit(x, g.name, 900, CJK, size, W * .8); x.fillText(g.name, W / 2, y); });
+  if (g.nameEn) draw(x => { x.textAlign = 'center'; x.textBaseline = 'middle'; fit(x, g.nameEn, 400, LAT, sub, W * .7); x.fillText(g.nameEn, W / 2, y + size * .5 + sub * .75); });
+}
+function frame(P, m = 34) {
+  const { W, H } = P;
+  P.foil(x => { x.lineWidth = 5; x.strokeRect(m, m, W - 2 * m, H - 2 * m); x.lineWidth = 1.8; x.strokeRect(m + 13, m + 13, W - 2 * m - 26, H - 2 * m - 26);
+    for (const [a, b, r] of [[m, m, 0], [W - m, m, 1], [W - m, H - m, 2], [m, H - m, 3]]) { x.save(); x.translate(a, b); x.rotate(r * Math.PI / 2); x.lineWidth = 3; x.beginPath(); x.moveTo(13, 92); x.bezierCurveTo(60, 92, 34, 34, 92, 13); x.moveTo(13, 64); x.bezierCurveTo(44, 60, 60, 44, 64, 13); x.stroke(); circ(x, 38, 38, 7); x.fill(); x.restore(); } });
+}
+
+/* 沒有封面圖時自動畫一張：四種版型依名稱固定挑選 */
+function artAuto(P, g) {
+  const { W, H } = P, h = hash(g.name), R = rng(h), k = (h >>> 9) % 4, cx = W / 2, cy = H * .4, base = lum(g.color) > .5 ? mixc(g.color, '#1a0d06', .45) : g.color, hi = mixc(base, '#ffdca0', .24), lo = mixc(base, '#000000', .52), gl = glyphOf(g);
+  P.only(c => { const l = c.createRadialGradient(cx, cy, 20, cx, cy, Math.max(W, H) * .75); l.addColorStop(0, hi); l.addColorStop(.6, base); l.addColorStop(1, lo); c.fillStyle = l; c.fillRect(0, 0, W, H); });
+  if (k === 0) { for (let i = 0; i < 36; i++) P.ink(i % 2 ? mixc(base, '#ffdca0', .13) : mixc(base, '#000000', .22), x => { const a = i * Math.PI / 18; poly(x, [[cx, cy], [cx + Math.cos(a) * W * 1.3, cy + Math.sin(a) * W * 1.3], [cx + Math.cos(a + .1746) * W * 1.3, cy + Math.sin(a + .1746) * W * 1.3]]); x.fill(); }); }
+  if (k === 1) P.ink(mixc(base, '#ffdca0', .17), x => { const s = W / 7; for (let r = -1; r < H / s * 1.2 + 1; r++) for (let c = -1; c < 8; c++) put(x, gl, (c + (r % 2 ? .5 : 0)) * s + s / 2, r * s * .87, s * .27); });
+  if (k === 2) P.foil(x => { x.lineWidth = 2; for (let r = 0; r < 9; r++) for (let c = 0; c < 6; c++) for (let q = 1; q < 5; q++) { const s = W / 5; x.beginPath(); x.arc((c + (r % 2 ? .5 : 0)) * s, H - r * s * .5 + s * .3, s * q / 8, Math.PI, 0); x.stroke(); } });
+  if (k === 3) { for (let i = 0; i < 6; i++) { const y0 = H * (.34 + i * .09); P.ink(mixc(hi, lo, i / 4.2), x => { x.beginPath(); x.moveTo(0, H); x.lineTo(0, y0 + R() * 90); for (let q = 1; q <= 8; q++) x.lineTo(W * q / 8, y0 + (R() - .5) * 190); x.lineTo(W, H); x.fill(); }); } }
+  P.ink(lo, x => { circ(x, cx, cy, W * .275); x.fill(); });
+  P.only(c => { const l = c.createRadialGradient(cx, cy - W * .1, 10, cx, cy, W * .27); l.addColorStop(0, mixc(base, '#ffe6b8', .4)); l.addColorStop(1, mixc(base, '#000000', .35)); c.fillStyle = l; circ(c, cx, cy, W * .26); c.fill(); });
+  P.foil(x => { x.lineWidth = 8; circ(x, cx, cy, W * .265); x.stroke(); x.lineWidth = 2.5; circ(x, cx, cy, W * .29); x.stroke(); put(x, gl, cx, cy, W * .17); });
+  P.only(c => { const l = c.createLinearGradient(0, H * .62, 0, H); l.addColorStop(0, 'rgba(0,0,0,0)'); l.addColorStop(.45, mixc(lo, '#000000', .3) + 'e8'); l.addColorStop(1, mixc(lo, '#000000', .3)); c.fillStyle = l; c.fillRect(0, H * .62, W, H); });
+  titleBlock(P, g, H * .805, Math.min(158, H * .125), 54);
+  frame(P);
+}
+function drawCover(g, sz, img, px = 1024) {
+  const W = 1000, H = 1000 * sz.H / sz.W, P = new Print(px, px * sz.H / sz.W, W, H);
+  if (img) {
+    P.only(c => { const r = Math.max(W / img.width, H / img.height), w = img.width * r, h = img.height * r; c.fillStyle = g.color; c.fillRect(0, 0, W, H); c.imageSmoothingQuality = 'high'; c.drawImage(img, (W - w) / 2, (H - h) / 2, w, h); });
+  } else artAuto(P, g);
+  P.wear(hash(g.name), 1); return P;
+}
+const images = new Map();
+function loadImage(src) {
+  if (!src) return Promise.resolve(null);
+  if (!images.has(src)) images.set(src, new Promise(res => { const i = new Image(); if (!src.startsWith('data:')) i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = () => { images.delete(src); res(null); }; i.src = src; }));
+  return images.get(src);
+}
+/* 字型只會下載用得到的字，畫圖前先確定到位 */
+function fontsFor(text) {
+  const t = text + '0123456789–';
+  return Promise.race([Promise.all([document.fonts.load(`900 40px "Noto Serif TC"`, t), document.fonts.load(`700 40px "Noto Serif TC"`, t), document.fonts.load(`40px "IM Fell Double Pica"`, 'AZaz09')]), new Promise(r => setTimeout(r, 3500))]).catch(() => {});
+}
+
+/* ════════════════════════════════════════════════════════════════
+   3. 場景：胡桃木櫃、嵌燈、擺飾、桌遊盒。單位＝公分
+   ════════════════════════════════════════════════════════════════ */
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const phone = Math.min(screen.width, screen.height) < 600;
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas: $('stage'), antialias: true, powerPreference: 'high-performance' }); }
+catch { renderer = null; }
+
+const D = 34, CELL_H = 35, SHELF = 3, PY = CELL_H + SHELF, BASE = 27, SPINE_Z = 28, KOCC = 16;
+const TOP = 27;                       // 櫃頂楣板＋線板高度
+const FOV = 30;
+const rooms = { cols: 2, rows: 3, bw: 62, MW: 6, SW: 8 };   // 依螢幕計算
+
+const scene = new THREE.Scene(), solo = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(FOV, 1, 5, 600);
+
+/* ── 嵌燈：每一格上方的燈直接在材質裡計算，連同盒子與擺飾投下的柔影 ── */
+const occ = { tex: null, data: null };
+const U = {
+  uCell: { value: new THREE.Vector4() }, uCellSize: { value: V3(1, 1, 1) }, uGrid: { value: new THREE.Vector2() },
+  uOcc: { value: null }, uLed: { value: new THREE.Color(1, .64, .33).multiplyScalar(27) }
+};
+const PARS = `
+varying vec3 vWP;
+uniform vec4 uCell; uniform vec3 uCellSize; uniform vec2 uGrid; uniform highp sampler2D uOcc; uniform vec3 uLed; uniform float uShelf, uBoost;
+float cdBox(vec3 p, vec3 a, vec3 b){ vec3 q=max(a-p,p-b); return length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.); }`;
+const MAIN = `
+if(uShelf>.001){
+  vec3 gN=normalize(inverseTransformDirection(nonPerturbedNormal,viewMatrix)), Q=vWP+gN*.4;
+  vec2 cf=floor((Q.xy-uCell.xy)/uCell.zw);
+  vec3 o=vec3(uCell.xy+cf*uCell.zw,0.), P=vWP-o, q=Q-o;
+  float cAO=1.;
+  if(cf.x>=0.&&cf.y>=0.&&cf.x<uGrid.x&&cf.y<uGrid.y&&q.x<uCellSize.x&&q.y<uCellSize.y&&q.z>0.){
+    vec3 a1=P+gN*1.5, a2=P+gN*7.;
+    float d1=min(min(a1.x,uCellSize.x-a1.x),min(min(a1.y,uCellSize.y-a1.y),a1.z));
+    float d2=min(min(a2.x,uCellSize.x-a2.x),min(min(a2.y,uCellSize.y-a2.y),a2.z));
+    vec3 L[2]; float sh[2]; sh[0]=1.; sh[1]=1.;
+    L[0]=vec3(uCellSize.x*.25,uCellSize.y-.8,uCellSize.z+4.); L[1]=vec3(uCellSize.x*.75,uCellSize.y-.8,uCellSize.z+4.);
+    for(int i=0;i<${KOCC};i++){
+      vec4 t=texelFetch(uOcc,ivec2(int(cf.x)*${KOCC}+i,int(cf.y)),0);
+      if(t.z<=0.) break;
+      #ifdef DECOR
+      if(t.w<0.) continue;
+      #endif
+      float w=abs(t.w), z1=floor(w)*.1, z0=max(0.,z1-fract(w)*100.);
+      vec3 lo=vec3(t.x,-1.,z0), hi=vec3(t.y,t.z,z1);
+      d1=min(d1,cdBox(a1,lo,hi)); d2=min(d2,cdBox(a2,lo,hi));
+      for(int j=0;j<2;j++){
+        vec3 dr=L[j]-P, iv=1./(dr+vec3(1e-4)), ta=(lo-P)*iv, tb=(hi-P)*iv, mn=min(ta,tb), mx=max(ta,tb);
+        float tn=max(max(max(mn.x,mn.y),mn.z),0.), tf=min(min(min(mx.x,mx.y),mx.z),1.);
+        sh[j]*=1.-smoothstep(.15,3.6,(tf-tn)*length(dr));
+      }
+    }
+    cAO=mix(.3,1.,smoothstep(0.,1.5,d1))*mix(.42,1.,smoothstep(0.,6.,d2));
+    float deep=mix(.35,1.,smoothstep(0.,uCellSize.z,P.z));
+    vec3 lit=reflectedLight.directDiffuse+reflectedLight.directSpecular;
+    IncidentLight cl; cl.visible=true;
+    for(int j=0;j<2;j++){
+      vec3 dr=L[j]-P; float ln=length(dr); vec3 dn=dr/ln;
+      float cone=smoothstep(.05,.97,dot(dn,normalize(vec3(0.,1.,.62))));
+      cl.direction=normalize((viewMatrix*vec4(dn,0.)).xyz);
+      cl.color=uLed*cone*cone*sh[j]*mix(.55,1.,cAO)*uBoost*uShelf*330./(55.+ln*ln);
+      RE_Direct(cl,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
+    }
+    reflectedLight.indirectDiffuse*=deep;
+    reflectedLight.indirectDiffuse+=material.diffuseColor*uLed*vec3(.013,.0095,.007)*uShelf;
+    cAO=mix(1.,cAO,uShelf);
+    reflectedLight.indirectDiffuse*=cAO; reflectedLight.indirectSpecular*=cAO*deep;
+    #ifdef USE_CLEARCOAT
+    clearcoatSpecularIndirect*=cAO*deep;
+    #endif
+  }
+}`;
+function lit(mat, own = {}, decor = false) {
+  const u = { uShelf: { value: 1 }, uBoost: { value: 1 }, ...own };
+  if (decor) mat.defines = { ...mat.defines, DECOR: 1 };
+  mat.onBeforeCompile = s => {
+    Object.assign(s.uniforms, U, u);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <project_vertex>', '#include <project_vertex>\nvWP=(modelMatrix*vec4(transformed,1.)).xyz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + PARS).replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + MAIN);
+  };
+  mat.customProgramCacheKey = () => 'cab' + (decor ? 'd' : '');
+  return mat;
+}
+
+/* ── 在顯示卡上「長」出胡桃木 ── */
+const QUAD = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); QUAD.frustumCulled = false;
+const qScene = new THREE.Scene(); qScene.add(QUAD); const qCam = new THREE.Camera();
+const VS = 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }';
+function blit(mat, target) { QUAD.material = mat; renderer.setRenderTarget(target); renderer.render(qScene, qCam); renderer.setRenderTarget(null); }
+const WOOD = `
+precision highp float; varying vec2 vUv; uniform vec2 px;
+float h(vec2 p){ p=fract(p*vec2(.1031,.1030)); p+=dot(p,p.yx+33.33); return fract((p.x+p.y)*p.x*7.13); }
+float n(vec2 u, vec2 f, float s){ vec2 p=u*f, i=floor(p), r=fract(p); r=r*r*(3.-2.*r);
+  #define H(a) h(mod(i+a,f)+s*17.)
+  return mix(mix(H(vec2(0,0)),H(vec2(1,0)),r.x),mix(H(vec2(0,1)),H(vec2(1,1)),r.x),r.y); }
+vec4 wood(vec2 u){
+  float w=n(u,vec2(3,2),1.)+.5*n(u,vec2(7,5),2.)+.22*n(u,vec2(17,9),3.);
+  float r=u.x*17.+w*6.2+.22*n(u,vec2(90,5),4.);
+  float s=fract(r), ring=pow(s,2.6)*(1.-smoothstep(.9,1.,s))*(.55+.45*n(u,vec2(11,3),10.));
+  float fib=n(u,vec2(210,7),5.)*.6+n(u,vec2(420,18),6.)*.4;
+  float pore=smoothstep(.7,.92,n(u,vec2(330,26),7.))*(.45+.55*ring);
+  float fig=n(u+vec2(.02*w,0.),vec2(9,46),8.);           // 橫向的虎斑光澤
+  return vec4(ring,fib,pore,fig+.35*n(u,vec2(2,3),9.));
+}
+float height(vec2 u){ vec4 k=wood(u); return k.y*.35-k.z*1.25-k.x*.12; }`;
+function bakeWood() {
+  const w = phone ? 512 : 1024, opt = { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, depthBuffer: false, anisotropy: 8 };
+  const out = [];
+  for (const body of [`
+    vec4 k=wood(vUv); vec3 a=vec3(.026,.0082,.0042), b=vec3(.088,.0300,.0140), c=vec3(.150,.0560,.0255);
+    vec3 col=mix(c,b,.25+.75*n(vUv,vec2(5,3),12.)); col=mix(col,a,clamp(k.x*1.5,0.,1.)*.8);
+    col*=.66+.62*k.y; col*=1.-.6*k.z; col*=.70+.46*k.w; gl_FragColor=vec4(col,1.);`, `
+    float e=height(vUv), x=height(vUv+vec2(px.x,0.))-e, y=height(vUv+vec2(0.,px.y))-e; vec4 k=wood(vUv);
+    gl_FragColor=vec4(normalize(vec3(-x*1.15,-y*1.15,1.))*.5+.5,1.);`, `
+    vec4 k=wood(vUv); gl_FragColor=vec4(0.,.47+.35*k.z+.13*(1.-k.y)+.1*(1.-k.w),0.,1.);`]) {
+    const rt = new THREE.WebGLRenderTarget(w, w * 2, opt);
+    const m = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: WOOD + 'void main(){' + body + '}', uniforms: { px: { value: new THREE.Vector2(1 / w, .5 / w) } }, depthTest: false });
+    blit(m, rt); m.dispose(); out.push(rt.texture);
+  }
+  return out;
+}
+
+function texOf(cv, srgb = true, rep) {
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8;
+  if (rep) t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
+/* 細織紋紙的法線 */
+function paperNormal() {
+  const n = 128, cv = canvas(n, n), c = cv.getContext('2d'), im = c.createImageData(n, n), r = rng(5), f = new Float32Array(n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) f[y * n + x] = Math.sin(x / n * Math.PI * 32) * .22 + Math.sin(y / n * Math.PI * 32) * .22 + r() * 1.3;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const i = (y * n + x) * 4, a = f[y * n + x]; im.data[i] = 128 + (a - f[y * n + (x + 1) % n]) * 26; im.data[i + 1] = 128 + (a - f[(y + 1) % n * n + x]) * 26; im.data[i + 2] = 255; im.data[i + 3] = 255; }
+  c.putImageData(im, 0, 0); const t = texOf(cv, false, true); t.channel = 1; t.repeat.set(.22, .22); return t;
+}
+/* 牆面錦緞壁紙 */
+function damask() {
+  const cv = canvas(512, 768), c = cv.getContext('2d'); c.fillStyle = '#1c3a2d'; c.fillRect(0, 0, 512, 768);
+  const motif = (x, y) => { for (const s of [-1, 1]) { c.save(); c.translate(x, y); c.scale(s, 1); c.fillStyle = '#2f5a45'; c.beginPath(); c.moveTo(0, -170); c.bezierCurveTo(46, -120, 26, -86, 0, -60); c.bezierCurveTo(86, -92, 118, -36, 74, 0); c.bezierCurveTo(136, 8, 118, 92, 52, 66); c.bezierCurveTo(76, 116, 34, 150, 0, 186); c.fill();
+    c.fillStyle = '#1c3a2d'; c.beginPath(); c.moveTo(0, -128); c.quadraticCurveTo(17, -104, 0, -80); c.fill(); c.beginPath(); c.moveTo(14, -34); c.bezierCurveTo(60, -64, 78, -28, 40, -8); c.quadraticCurveTo(20, 0, 14, -34); c.fill(); c.beginPath(); c.moveTo(14, 14); c.bezierCurveTo(74, 6, 88, 60, 42, 44); c.quadraticCurveTo(16, 36, 14, 14); c.fill(); c.beginPath(); c.moveTo(0, 74); c.quadraticCurveTo(26, 104, 0, 146); c.fill(); c.restore(); } };
+  motif(256, 384); for (const x of [0, 512]) for (const y of [0, 768]) motif(x, y);
+  const t = texOf(cv, true, true); return t;
+}
+
+/* ── 幾何工具：同材質的零件合併成一個 mesh ── */
+class Bin {
+  constructor() { this.b = {}; this.seed = rng(20); }
+  add(name, geo, { tint = 1, col, grain, at, rot, scale } = {}) {
+    if (geo.index) geo = geo.toNonIndexed();
+    if (grain) this.wood(geo, grain);
+    if (scale) geo.scale(...[].concat(scale, scale, scale).slice(0, 3));
+    if (rot) { geo.rotateX(rot[0]); geo.rotateY(rot[1]); geo.rotateZ(rot[2]); }
+    if (at) geo.translate(...at);
+    for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
+    const n = geo.attributes.position.count, a = new Float32Array(n * 3), c = new THREE.Color(col || '#ffffff').multiplyScalar(tint);
+    for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3);
+    geo.setAttribute('color', new THREE.BufferAttribute(a, 3)); geo.clearGroups?.();
+    (this.b[name] ??= []).push(geo); return geo;
+  }
+  /* 木紋沿 grain 軸走，每塊板子取不同位置的紋理 */
+  wood(geo, grain) {
+    const p = geo.attributes.position, nn = geo.attributes.normal, uv = geo.attributes.uv, ou = this.seed() * 7, ov = this.seed() * 5, g = 'xyz'.indexOf(grain);
+    for (let i = 0; i < p.count; i += 3) {
+      const N = [0, 1, 2].map(k => Math.abs(nn.getComponent(i, k) + nn.getComponent(i + 1, k) + nn.getComponent(i + 2, k))), top = N.indexOf(Math.max(...N));
+      const ax = [0, 1, 2].filter(k => k !== top), v = ax.includes(g) ? g : ax[1], u = ax.find(k => k !== v);
+      for (let j = i; j < i + 3; j++) uv.setXY(j, p.getComponent(j, u) / 52 + ou, p.getComponent(j, v) / 104 + ov);
+    }
+  }
+  box(name, x, y, z, w, h, d, { r = .35, ...o } = {}) {
+    r = Math.min(r, w * .45, h * .45, d * .45);
+    return this.add(name, r > .02 ? new RoundedBoxGeometry(w, h, d, 2, r) : new THREE.BoxGeometry(w, h, d), { at: [x, y, z], ...o });
+  }
+  /* 線板：把剖面 [[z,y],...] 沿 x 拉長 */
+  mold(name, prof, len, x, y, z, o = {}) {
+    const g = new THREE.ExtrudeGeometry(new THREE.Shape(prof.map(p => new THREE.Vector2(...p))), { depth: len, bevelEnabled: false, steps: 1 });
+    g.rotateY(-Math.PI / 2); g.translate(len / 2, 0, 0); return this.add(name, g, { at: [x, y, z], grain: 'x', ...o });
+  }
+  lathe(name, pts, o = {}, seg = 28) { return this.add(name, new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(...p)), seg), o); }
+  flush(parent, mats, shadow) {
+    for (const [k, list] of Object.entries(this.b)) { const g = mergeGeometries(list); list.forEach(x => x.dispose()); const m = new THREE.Mesh(g, mats[k]); m.castShadow = m.receiveShadow = !!shadow; if (k === 'glass') m.renderOrder = 5; parent.add(m); }
+    this.b = {};
+  }
+}
+/* 圓弧線板剖面的產生器：從 (z0,y0) 往上，依序接凹弧、凸弧、平條 */
+function profile(steps) {
+  let z = 0, y = 0; const p = [[-3, 0], [0, 0]];
+  for (const [t, dz, dy] of steps) {
+    if (t === 'l') p.push([z + dz, y + dy]);
+    else for (let i = 1; i <= 8; i++) { const a = i / 8 * Math.PI / 2; p.push(t === 'cove' ? [z + dz * (1 - Math.cos(a)), y + dy * Math.sin(a)] : t === 'ovolo' ? [z + dz * Math.sin(a), y + dy * (1 - Math.cos(a))] : [z + dz * (i / 8 - Math.sin(i / 4 * Math.PI) / (2 * Math.PI)), y + dy * i / 8]); }
+    z += dz; y += dy;
+  }
+  p.push([-3, y]); return p;
+}
+
+let M, TX;
+function makeMaterials() {
+  const [wa, wn, wr] = bakeWood(), paper = paperNormal(); TX = { paper };
+  const std = (o, decor) => lit(new THREE.MeshStandardMaterial({ vertexColors: true, ...o }), {}, decor);
+  const wood = { map: wa, normalMap: wn, roughnessMap: wr, roughness: 1, normalScale: new THREE.Vector2(.7, .7), envMapIntensity: .8 };
+  M = {
+    wood: std(wood), woodD: std(wood, true),
+    brass: std({ color: '#c08a3a', metalness: 1, roughness: .34, envMapIntensity: 1.25 }), brassD: std({ color: '#c9913f', metalness: 1, roughness: .27, envMapIntensity: 1.3 }, true),
+    leather: std({ roughness: .52, normalMap: null, envMapIntensity: .7 }, true), lacquer: lit(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .34, clearcoat: .7, clearcoatRoughness: .16 }), {}, true),
+    page: std({ roughness: .9 }, true),
+    glass: lit(new THREE.MeshPhysicalMaterial({ color: '#241509', vertexColors: true, roughness: .05, transparent: true, opacity: .26, envMapIntensity: 2.2, depthWrite: false, side: THREE.DoubleSide, specularIntensity: 1 }), {}, true),
+    led: new THREE.MeshBasicMaterial({ color: new THREE.Color(5.2, 3.5, 1.7) }),
+    wall: new THREE.MeshStandardMaterial({ map: damask(), roughness: .8 }),
+    velvet: new THREE.MeshPhysicalMaterial({ color: '#2c0710', roughness: 1, sheen: .5, sheenColor: new THREE.Color('#7d2432'), sheenRoughness: .5, envMapIntensity: .4 }),
+    liner: new THREE.MeshStandardMaterial({ color: '#c9b48c', roughness: .95 })
+  };
+}
+
+/* 反射用的環境：昏暗書房裡的幾盞燈與一扇窗 */
+function makeEnv() {
+  const s = new THREE.Scene(), add = (c, i, w, h, x, y, z) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(i), side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); s.add(m); };
+  s.add(new THREE.Mesh(new THREE.BoxGeometry(40, 24, 40), new THREE.MeshBasicMaterial({ color: '#150a05', side: THREE.BackSide })));
+  add('#ffca85', 9, 9, 3, 0, 10.5, 5); add('#ffb464', 7, 2.4, 7, -14, 3, 7); add('#ffb464', 5, 2.4, 6, 15, 2, 5);
+  add('#ffdca8', 5, 5, 1.6, 6, 6, 15); add('#ffdca8', 3.5, 1.4, 7, -7, 0, 17); add('#a8c0e0', 1.6, 5, 6, 17, 4, -7); add('#6b3112', 1.2, 40, 14, 0, -11, 0);
+  const p = new THREE.PMREMGenerator(renderer), t = p.fromScene(s, .035).texture; p.dispose(); return t;
+}
+
+/* ── 擺飾：每個函式回傳 [寬, 高, 深]，都是老桌遊室會有的東西 ── */
+const PROP_K = 1.2;
+const PROPS = {
+  king(b, x, y, z, r, c = 1) { chess(b, x, y, z, 1.18, [[0, 0], [2.4, 0], [2.4, .7], [2.1, 1.1], [2.15, 1.6], [1.6, 2.1], [1.05, 3], [.8, 5.4], [.78, 7], [1.5, 7.5], [1.55, 7.9], [.95, 8.2], [1.05, 8.6], [1.5, 11], [1.3, 11.5], [.5, 12], [0, 12.2]], c, b => { b.box('lacquer', x, y + 15.2, z, .5, 2.2, .4, { r: .1, col: C[c] }); b.box('lacquer', x, y + 15.4, z, 1.6, .5, .4, { r: .1, col: C[c] }); }); return [6, 17, 6]; },
+  queen(b, x, y, z, r, c = 0) { chess(b, x, y, z, 1.12, [[0, 0], [2.3, 0], [2.3, .7], [2, 1.1], [2.05, 1.6], [1.5, 2.1], [.95, 3], [.7, 5.2], [.7, 6.8], [1.35, 7.2], [1.4, 7.6], [.8, 7.9], [.95, 8.3], [1.6, 10.4], [1.2, 10.3], [.5, 10.9], [.55, 11.3], [.35, 11.7], [0, 11.8]], c); return [5.6, 13.4, 5.6]; },
+  rook(b, x, y, z, r, c = 0) { chess(b, x, y, z, 1.1, [[0, 0], [2.3, 0], [2.3, .7], [2, 1.1], [2, 1.6], [1.4, 2.2], [1.15, 5.2], [1.75, 5.7], [1.8, 7.4], [1.3, 7.4], [1.3, 6.7], [0, 6.7]], c); return [5.4, 8.4, 5.4]; },
+  pawn(b, x, y, z, r, c = 1) { chess(b, x, y, z, 1.05, [[0, 0], [1.9, 0], [1.9, .6], [1.6, 1], [1.6, 1.4], [1, 2], [.65, 3.6], [1.15, 4], [.7, 4.3], [1.1, 4.9], [1.3, 5.6], [1.1, 6.3], [.65, 6.75], [0, 6.9]], c); return [4.6, 7.4, 4.6]; },
+  books(b, x, y, z, r) {
+    const cols = ['#4a1318', '#1a3328', '#3b2210', '#1b2a44', '#51300f']; let h = 0; const n = 2 + (r() * 2 | 0), s = r() * 5 | 0;
+    for (let i = 0; i < n; i++) {
+      const w = 19 - i * 1.7 - r(), t = 2.6 + r() * 1.5, d = 14 - i, ry = (r() - .5) * .16, col = cols[(s + i) % 5], q = { rot: [0, ry, 0], at: [x, y + h + t / 2, z] };
+      const cover = (dy) => { const g = new RoundedBoxGeometry(w, .32, d, 2, .13); g.translate(0, dy, 0); b.add('leather', g, { col, ...q }); };
+      cover(t / 2 - .16); cover(-t / 2 + .16);
+      const back = new THREE.CylinderGeometry(t / 2, t / 2, w, 18, 1, false, 0, Math.PI); back.rotateZ(Math.PI / 2); back.rotateX(Math.PI / 2 * 0); back.scale(1, 1, .42);
+      back.rotateX(0); const bk = back.toNonIndexed(); orientSpine(bk); bk.translate(0, 0, d / 2 - .12); b.add('leather', bk, { col, ...q });
+      const pg = new THREE.BoxGeometry(w - .8, t - .6, d - .7); pg.translate(0, 0, -.2); b.add('page', pg, { col: '#8f7c57', ...q });
+      for (const k of [-.36, -.22, .22, .36]) { const g = new THREE.TorusGeometry(t / 2 + .03, .07, 6, 16, Math.PI); g.rotateZ(-Math.PI / 2); g.scale(.44, 1, 1); g.rotateY(-Math.PI / 2); g.translate(w * k, 0, d / 2 - .12); b.add('brassD', g, q); }
+      h += t + .02;
+    }
+    return [20, h, 15];
+  },
+  hourglass(b, x, y, z) {
+    const at = [x, y, z]; for (const h of [0, 13]) b.lathe('brassD', [[0, 0], [3.3, 0], [3.4, .25], [3.1, .6], [3.1, .9], [0, .95]].map(p => [p[0], p[1] + h]), { at });
+    for (let i = 0; i < 3; i++) { const a = i * 2.094 + .5; b.lathe('brassD', [[.22, .9], [.3, 3], [.42, 6.9], [.3, 11], [.22, 13]], { at: [x + Math.cos(a) * 2.7, y, z + Math.sin(a) * 2.7] }, 10); }
+    const p = []; for (let i = 0; i <= 20; i++) { const t = i / 20; p.push([.22 + 2 * Math.pow(Math.abs(Math.sin((t - .5) * Math.PI)), 1.1) * (t < .06 || t > .94 ? .8 : 1), 1 + t * 12]); } b.lathe('glass', p, { at });
+    b.lathe('page', [[0, 1.1], [1.85, 1.1], [1.9, 2.3], [1.1, 3.5], [0, 4.1]], { at, col: '#d9a95c' }); b.lathe('page', [[0, 7.1], [.3, 7.3], [1.05, 8.6], [0, 8.4]], { at, col: '#d9a95c' }); return [7, 14, 7];
+  },
+  armillary(b, x, y, z) {
+    b.lathe('woodD', [[0, 0], [4, 0], [4.1, .6], [3.4, 1.1], [3.2, 1.7], [1.1, 2.2], [.7, 3.4], [1, 4.2], [.4, 4.8], [0, 4.8]], { at: [x, y, z], grain: 'y', tint: .8 });
+    const cy = y + 12.2, ring = (R, t, w, rot) => { const g = new THREE.TorusGeometry(R, t, 6, 56); g.scale(1, 1, w); b.add('brassD', g, { rot, at: [x, cy, z] }); };
+    ring(7.3, .2, 3, [0, .5, 0]); ring(7, .16, 4, [Math.PI / 2 + .38, 0, .2]); ring(6.6, .16, 3, [.1, 2.1, .3]); ring(5.9, .13, 2.6, [Math.PI / 2 - .5, .3, 0]); ring(5.4, .12, 2, [.3, 1.1, .5]);
+    b.add('brassD', new THREE.CylinderGeometry(.1, .1, 16.4, 8), { rot: [.12, 0, .4], at: [x, cy, z] }); b.add('lacquer', new THREE.SphereGeometry(1.9, 24, 16), { col: '#15364a', at: [x, cy, z] }); return [15.5, 20, 13];
+  },
+  dice(b, x, y, z, r) {
+    [[-2.1, 0, 0, '#e6d8b8', .35], [2, 0, 1.4, '#7c1720', -.5], [-.3, 3.4, .2, '#e6d8b8', .9]].forEach(([dx, dy, dz, col, ry], i) => {
+      const s = 3.4, at = [x + dx, y + dy + s / 2, z + dz]; b.add('lacquer', new RoundedBoxGeometry(s, s, s, 3, .55), { col, rot: [0, ry, 0], at });
+      const pip = (u, v, f) => { const g = new THREE.CircleGeometry(.31, 14); g.translate(u, v, s / 2 + .012); f === 1 && g.rotateY(Math.PI / 2); f === 2 && g.rotateX(-Math.PI / 2); f === 3 && g.rotateY(-Math.PI / 2); b.add('lacquer', g, { col: col[1] === 'e' ? '#1d120c' : '#f0e2c0', rot: [0, ry, 0], at }); };
+      const F = { 1: [[0, 0]], 2: [[-1, 1], [1, -1]], 3: [[-1, 1], [0, 0], [1, -1]], 4: [[-1, 1], [1, 1], [-1, -1], [1, -1]], 5: [[-1, 1], [1, 1], [0, 0], [-1, -1], [1, -1]], 6: [[-1, 1], [1, 1], [-1, 0], [1, 0], [-1, -1], [1, -1]] };
+      [[0, [5, 3, 6][i]], [1, [4, 1, 2][i]], [2, [6, 2, 3][i]], [3, [1, 5, 4][i]]].forEach(([f, k]) => F[k].forEach(p => pip(p[0] * .85, p[1] * .85, f)));
+    }); return [8, 7, 6];
+  },
+  chest(b, x, y, z) {
+    const w = 15, d = 10, h = 6; b.box('woodD', x, y + h / 2, z, w, h, d, { grain: 'x', tint: 1.25, r: .3 });
+    const lid = new THREE.CylinderGeometry(d / 2, d / 2, w, 28, 1, false, 0, Math.PI); lid.rotateZ(Math.PI / 2); const g = lid.toNonIndexed(); domeUp(g); g.scale(1, .62, 1); b.add('woodD', g, { grain: 'x', tint: 1.25, at: [x, y + h + .1, z] });
+    for (const k of [-.38, .38]) { b.box('brassD', x + w * k, y + h / 2, z, 1, h + .1, d + .3, { r: .1 }); const s = new THREE.CylinderGeometry(d / 2 + .15, d / 2 + .15, 1, 28, 1, false, 0, Math.PI); s.rotateZ(Math.PI / 2); const t = s.toNonIndexed(); domeUp(t); t.scale(1, .635, 1); b.add('brassD', t, { at: [x + w * k, y + h + .1, z] }); }
+    b.box('brassD', x, y + h - .5, z + d / 2 + .15, 2.2, 2.8, .35, { r: .15 }); b.add('lacquer', new THREE.CircleGeometry(.32, 12), { col: '#0a0504', at: [x, y + h - .5, z + d / 2 + .34] }); return [16, 9.4, 11];
+  },
+  decanter(b, x, y, z) {
+    const at = [x - 3, y, z]; b.lathe('lacquer', [[0, .4], [3.1, .4], [3.6, 1.4], [3.55, 4.6], [0, 4.6]], { at, col: '#8a3a0c' });
+    b.lathe('glass', [[0, 0], [3.7, 0], [4.1, 1], [4, 5.4], [3.2, 8], [1.3, 9.8], [1.1, 12], [1.7, 12.8]], { at }, 36); b.lathe('glass', [[0, 12.4], [.9, 12.5], [1.9, 14], [1.4, 15.8], [0, 16.4]], { at }, 8);
+    for (const [dx, dz] of [[4, 2], [6.4, -2.4]]) { const a = [x + dx, y, z + dz]; b.lathe('glass', [[0, .1], [1.8, .1], [2, .6], [2.1, 5.2]], { at: a }, 24); b.lathe('lacquer', [[0, .6], [1.7, .6], [1.75, 1.9], [0, 1.9]], { at: a, col: '#8a3a0c' }); } return [17, 16, 9];
+  },
+  cards(b, x, y, z, r) {
+    for (let i = 0; i < 2; i++) { const g = new RoundedBoxGeometry(6.3, 2.1, 8.8, 2, .15); b.add('lacquer', g, { col: i ? '#17263f' : '#641119', rot: [0, i ? .28 : -.12, 0], at: [x, y + 1.05 + i * 2.12, z] }); const f = new THREE.TorusGeometry(1.5, .08, 6, 28); f.rotateX(Math.PI / 2); b.add('brassD', f, { rot: [0, i ? .28 : -.12, 0], at: [x, y + 2.13 + i * 2.12, z] }); const e = new THREE.BoxGeometry(6.34, 1.1, 8.84); b.add('page', e, { col: '#94815b', rot: [0, i ? .28 : -.12, 0], at: [x, y + 1.0 + i * 2.12, z] }); } return [8, 4.4, 9];
+  }
+};
+const C = ['#170c08', '#a78c62'];
+function chess(b, x, y, z, s, pts, c, more) { b.lathe('lacquer', pts, { at: [x, y, z], scale: s, col: C[c] }); b.lathe('brassD', [[2.42, .16], [2.5, .3], [2.42, .44]], { at: [x, y, z], scale: s * (pts[1][0] / 2.4) }); more?.(b); }
+/* CylinderGeometry 的半圓朝向轉成書背（+z）或箱蓋（+y） */
+function rot2(g, i, j, a) { const p = g.attributes.position, n = g.attributes.normal, c = Math.cos(a), s = Math.sin(a); for (const t of [p, n]) for (let k = 0; k < t.count; k++) { const u = t.getComponent(k, i), v = t.getComponent(k, j); t.setComponent(k, i, u * c - v * s); t.setComponent(k, j, u * s + v * c); } }
+function face(g, axis) { g.computeBoundingBox(); const c = g.boundingBox.getCenter(V3(0, 0, 0)), a = Math.atan2(c.z, c.y); rot2(g, 1, 2, (axis === 'z' ? Math.PI / 2 : 0) - a); }
+const orientSpine = g => face(g, 'z'), domeUp = g => face(g, 'y');
+const ORDER = [1, 4, 2, 0, 3, 7, 5, 6, 8];
+const SETS = [['chest', 'king', 'pawn'], ['armillary', 'dice'], ['books', 'hourglass'], ['decanter', 'cards'], ['books+queen', 'rook', 'pawn'], ['hourglass', 'dice', 'cards'], ['books+dice', 'king'], ['armillary', 'books'], ['chest', 'decanter']];
+
+/* ── 櫃體 ── */
+const cabinet = new THREE.Group(), decor = new THREE.Group(); scene.add(cabinet, decor);
+let cab = {};
+const drop = grp => { grp.traverse(o => { o.geometry?.dispose(); if (o.userData.own) { o.material.map?.dispose(); o.material.roughnessMap?.dispose(); o.material.bumpMap?.dispose(); o.material.dispose(); } }); grp.clear(); };
+
+function plaque() {
+  const W = 1024, H = 236, P = new Print(W, H, W, H), bump = canvas(W, H), b = bump.getContext('2d'); b.fillStyle = '#888'; b.fillRect(0, 0, W, H);
+  P.c.fillStyle = '#d2a050'; P.c.fillRect(0, 0, W, H); const r = rng(3); for (let i = 0; i < 1500; i++) { P.c.fillStyle = r() < .5 ? 'rgba(255,235,180,.09)' : 'rgba(90,50,10,.09)'; P.c.fillRect(r() * W, r() * H, 40 + r() * 200, 1); }
+  P.m.fillStyle = 'rgb(0,88,255)'; P.m.fillRect(0, 0, W, H);
+  const eng = f => { P.c.save(); P.c.fillStyle = P.c.strokeStyle = '#0b0806'; f(P.c); P.c.restore(); P.m.save(); P.m.fillStyle = P.m.strokeStyle = 'rgb(0,235,0)'; f(P.m); P.m.restore(); b.save(); b.fillStyle = b.strokeStyle = '#222'; f(b); b.restore(); };
+  eng(x => { x.lineWidth = 4; x.strokeRect(20, 20, W - 40, H - 40); x.lineWidth = 1.6; x.strokeRect(29, 29, W - 58, H - 58); x.textAlign = 'center'; x.textBaseline = 'middle';
+    const t = CFG.title || '', en = CFG.titleEn || ''; x.letterSpacing = '14px'; fit(x, t, 900, CJK, 98, W * .74); x.fillText(t, W / 2 + 7, en ? H * .42 : H * .52); x.letterSpacing = '3px'; fit(x, en, 400, LAT, 44, W * .6); x.fillText(en, W / 2, H * .775);
+    for (const s of [-1, 1]) put(x, 'star', W / 2 + s * W * .425, H / 2, 26); });
+  return lit(new THREE.MeshStandardMaterial({ map: texOf(P.cv), roughnessMap: texOf(P.mv, false), metalnessMap: texOf(P.mv, false), metalness: 1, roughness: 1, bumpMap: texOf(bump, false), bumpScale: 2.2, envMapIntensity: 1.3 }));
+}
+
+function buildCabinet() {
+  drop(cabinet);
+  const { cols, rows, bw, MW, SW } = rooms, inner = cols * bw + (cols - 1) * MW, W = inner + SW * 2, H = BASE + rows * PY, b = new Bin(), x0 = -inner / 2, px = bw + MW;
+  cab = { W, H: H + TOP, x0, px, inner };
+  U.uCell.value.set(x0, BASE, px, PY); U.uCellSize.value.set(bw, CELL_H, D); U.uGrid.value.set(cols, rows);
+  occ.data = new Float32Array(cols * KOCC * rows * 4); occ.tex?.dispose(); occ.tex = new THREE.DataTexture(occ.data, cols * KOCC, rows, THREE.RGBAFormat, THREE.FloatType); U.uOcc.value = occ.tex;
+  // 背板：左右對稱的拼花木皮＋細線框
+  for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) {
+    const cx = x0 + c * px + bw / 2, cy = BASE + r * PY + CELL_H / 2;
+    for (const s of [-1, 1]) { const g = new THREE.PlaneGeometry(bw / 2, CELL_H + 2).toNonIndexed(), uv = g.attributes.uv, p = g.attributes.position, o = ((c * 7 + r * 3) % 11) * .37; for (let i = 0; i < uv.count; i++) uv.setXY(i, Math.abs((p.getX(i) + s * bw / 4)) / 46 + o, p.getY(i) / 92 + o * 1.7); b.add('wood', g, { at: [cx + s * bw / 4, cy, 0], tint: .66 }); }
+  }
+  // 側板與中隔板
+  b.box('wood', -W / 2 + SW / 2, H / 2, D / 2 - 1, SW, H, D + 1, { grain: 'y', r: .2 }); b.box('wood', W / 2 - SW / 2, H / 2, D / 2 - 1, SW, H, D + 1, { grain: 'y', r: .2 });
+  for (let c = 1; c < cols; c++) b.box('wood', x0 + c * px - MW / 2, H / 2, D / 2 - 1, MW, H, D + 1, { grain: 'y', r: .2 });
+  // 有凹槽的壁柱、柱頭與柱礎
+  const pil = (cx, w) => {
+    const s = [], n = Math.max(3, Math.round((w - 2) / 1.5)), g = (w - 2) / n; s.push([-w / 2, -1], [-w / 2, 1.4], [-w / 2 + .3, 1.7]);
+    for (let i = 0; i < n; i++) for (let k = 0; k <= 8; k++) { const a = k / 8 * Math.PI; s.push([-w / 2 + 1 + g * (i + .5) - Math.cos(a) * g * .39, 1.7 - Math.sin(a) * g * .36]); }
+    s.push([w / 2 - .3, 1.7], [w / 2, 1.4], [w / 2, -1]);
+    const e = new THREE.ExtrudeGeometry(new THREE.Shape(s.map(p => new THREE.Vector2(p[0], -p[1]))), { depth: H - BASE - 9, bevelEnabled: false }); e.rotateX(-Math.PI / 2);
+    b.add('wood', e, { at: [cx, BASE + 3, D], grain: 'y', tint: 1.05 });
+    b.box('wood', cx, BASE + 1.2, D + .7, w + .8, 5, 3.6, { grain: 'x', r: .5 }); b.box('wood', cx, H - 6.6, D + .6, w + .7, 1.1, 3.4, { grain: 'x', r: .5 });
+    b.box('wood', cx, H - 3, D + .6, w + 1, 6.6, 3.6, { grain: 'y', r: .4, tint: .95 });
+    b.lathe('brass', [[0, .9], [.5, .9], [.8, .55], [1.3, .75], [1.75, .4], [1.9, 0]], { rot: [Math.PI / 2, 0, 0], at: [cx, H - 3, D + 2.4] });
+  };
+  pil(-W / 2 + SW / 2, SW); pil(W / 2 - SW / 2, SW); for (let c = 1; c < cols; c++) pil(x0 + c * px - MW / 2, MW);
+  // 層板：前緣做成鴨嘴線條，底面嵌黃銅燈條
+  const nose = profile([['ovolo', .9, .7], ['l', .25, 0], ['l', 0, .5], ['l', -.3, .1], ['ogee', .35, 1.1], ['l', -.2, .6]]);
+  for (let c = 0; c < cols; c++) for (let r = 0; r <= rows; r++) {
+    const cx = x0 + c * px + bw / 2, y = BASE + r * PY - SHELF;
+    b.box('wood', cx, y + SHELF / 2, D / 2 - .6, bw + .2, SHELF, D - 1.2, { grain: 'x', r: .05, tint: 1.08 }); if (r > 0 || 1) b.mold('wood', nose, bw, cx, y, D - 1.3, { tint: 1.12 });
+    if (r > 0) { b.box('brass', cx, y - .12, D - 3.4, bw - 2, .34, 1.7, { r: .1 }); for (const k of [.25, .75]) { const g = new THREE.CylinderGeometry(1.15, 1.15, .1, 24); b.add('led', g, { at: [cx - bw / 2 + bw * k, y - .32, D - 3.4] }); const t = new THREE.TorusGeometry(1.3, .17, 8, 26); t.rotateX(Math.PI / 2); b.add('brass', t, { at: [cx - bw / 2 + bw * k, y - .3, D - 3.4] }); } }
+  }
+  // 楣板、齒飾、冠頂線板
+  b.box('wood', 0, H + 6.4, D / 2, W, 13.4, D + 2, { grain: 'x', r: .1, tint: .95 });
+  b.mold('wood', profile([['ovolo', .8, .7], ['l', 0, .5], ['l', -.5, .1]]), W + 1.6, 0, H - .1, D + .6);
+  const crown = profile([['l', .5, 0], ['l', 0, .6], ['cove', 1.1, 1.3], ['l', .4, 0], ['l', 0, 2.3], ['ovolo', 1.5, 1.1], ['l', .5, 0], ['l', 0, .5], ['ogee', 4.4, 4.4], ['l', .5, 0], ['l', 0, 1.3], ['cove', -.9, .7]]);
+  b.mold('wood', crown, W + 9, 0, H + 13, D + .7, { tint: 1.1 }); b.box('wood', 0, H + 19, D / 2 - 2, W + 3, 12, D, { grain: 'x', r: .1 });
+  const nd = Math.floor((W + 1) / 2.6); for (let i = 0; i < nd; i++) b.box('wood', (i - (nd - 1) / 2) * 2.6, H + 16.1, D + 2.9, 1.5, 1.9, 1.5, { r: .1, grain: 'y', tint: 1.05 });
+  // 櫃座與抽屜
+  b.box('wood', 0, BASE / 2 - 1.6, D / 2 + 1, W + 1.6, BASE - 3, D + 3.4, { grain: 'x', r: .2, tint: .9 });
+  b.mold('wood', profile([['l', 2.6, 0], ['l', 0, 4.4], ['ogee', -1.6, 1.8], ['l', -.4, .4]]), W + 4.8, 0, 0, D + 2.4, { tint: .95 }); b.mold('wood', profile([['cove', 1.4, 1.1], ['l', 0, .8], ['ovolo', -.6, .6]].map(s => s)), W + 3.8, 0, BASE - 4.4, D + 2.2, { tint: 1.1 });
+  for (let c = 0; c < cols; c++) {
+    const cx = x0 + c * px + bw / 2, cy = BASE / 2 + 1, w = bw - 3, z = D + 2.8;
+    b.box('wood', cx, cy, z, w, 13, 1.2, { grain: 'x', r: .35, tint: 1.12 }); b.box('wood', cx, cy, z + .55, w - 5, 8.6, 1, { grain: 'x', r: .5, tint: 1.3 });
+    for (const s of w > 50 ? [-.27, .27] : [0]) { const hx = cx + s * w; for (const k of [-2.6, 2.6]) b.lathe('brass', [[0, 1], [.6, 1], [.9, .75], [1.35, .5], [1.6, 0]], { rot: [Math.PI / 2, 0, 0], at: [hx + k * 1.35, cy + 1, z + 1.05] }, 20); const g = new THREE.TorusGeometry(3.5, .36, 10, 30, Math.PI); g.rotateZ(Math.PI); g.scale(1, .82, 1); b.add('brass', g, { rot: [-.25, 0, 0], at: [hx, cy + 1, z + 2] }); }
+  }
+  // 銘牌與畫燈
+  const pw = Math.min(46, inner * .84), ph = pw * 236 / 1024; b.box('brass', 0, H + 6.8, D + 1.1, pw + 1, ph + 1, .8, { r: .3 });
+  const pm = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), plaque()); pm.userData.own = true; pm.position.set(0, H + 6.8, D + 1.53); cabinet.add(pm);
+  cab.lamp = V3(0, H + 17.5, D + 14);
+  b.flush(cabinet, M);
+  // 牆與地板
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(900, 700), M.wall); wall.position.set(0, 300, -3); const uv = wall.geometry.attributes.uv; for (let i = 0; i < 4; i++) uv.setXY(i, uv.getX(i) * 900 / 15, uv.getY(i) * 700 / 22.5); cabinet.add(wall);
+  const f = new Bin(); for (let i = 0; i < 12; i++) f.box('wood', ((i * 97) % 200) - 100, -1, 6 + i * 14, 700, 2, 13.8, { grain: 'x', r: .2, tint: .5 }); f.flush(cabinet, M);
+  plaqueSpot.position.copy(cab.lamp); plaqueSpot.target.position.set(0, H + 5, D);
+}
+
+/* 燈光：櫃景 */
+scene.add(new THREE.HemisphereLight('#ffdcae', '#4a2410', .5));
+const key = new THREE.DirectionalLight('#ffc98c', 1.5); key.position.set(-120, 210, 120); scene.add(key);
+const plaqueSpot = new THREE.SpotLight('#ffbf78', 26, 0, .95, .9, 0); plaqueSpot.intensity = 1.5; scene.add(plaqueSpot, plaqueSpot.target);
+const lampFill = new THREE.PointLight('#ffb870', 1.2, 0, 0); scene.add(lampFill);
+
+/* ── 桌遊盒：天地蓋，厚度、圓角、蓋緣落差都是真的 ── */
+function shell(w, h, d, r, t, faces) {
+  // 從正面中心掃過圓角、側牆、開口邊緣，再到內壁與內底；開口朝 -z
+  const pts = [], sect = [[r, d, 0, 1]]; for (let i = 0; i <= 3; i++) { const a = i / 3 * Math.PI / 2; sect.push([r - r * Math.sin(a), d - r + r * Math.cos(a), Math.sin(a), Math.cos(a)]); }
+  sect.push([0, 0, 1, 0], [0, 0, 0, -1], [t, 0, 0, -1], [t, 0, -1, 0], [t, d - t, -1, 0]);
+  const rc = .32, ring = inset => { const o = [], R = Math.max(rc - inset, .02), X = w / 2 - inset - R, Y = h / 2 - inset - R; for (let q = 0; q < 4; q++) for (let k = 0; k <= 3; k++) { const a = (q + k / 3) * Math.PI / 2; o.push([(q === 0 || q === 3 ? X : -X) + Math.cos(a) * R, (q < 2 ? Y : -Y) + Math.sin(a) * R, Math.cos(a), Math.sin(a)]); } return o; };
+  const rings = sect.map(s => ring(s[0])), N = 16, pos = [], nor = [], uv = [], uv1 = [], G = [[], [], [], []];
+  const uvs = (g, x, y, z, side) => { if (g === 0) return [x / w + .5, y / h + .5]; if (g === 1) return [faces.z0 + z * faces.zs, (y + faces.y) / faces.H + .5]; return [side ? z / 10 : x / 10, y / 10]; };
+  const push = (g, v) => G[g].push(v);
+  for (let s = 0; s < sect.length - 1; s++) {
+    if (s === 0 || s === 5) continue; const A = rings[s], B = rings[s + 1], a = sect[s], b = sect[s + 1], inside = s >= 7;
+    for (let i = 0; i < N; i++) { const j = (i + 1) % N, nx = (A[i][2] + A[j][2]) / 2, ny = (A[i][3] + A[j][3]) / 2, side = Math.abs(nx) > Math.abs(ny), g = inside ? 3 : s < 4 ? (side && nx < 0 && s > 2 ? 1 : 0) : s === 4 && side && nx < 0 ? 1 : 2;
+      const v = (R, S, k) => ({ p: [R[k][0], R[k][1], S[1]], n: [R[k][2] * S[2], R[k][3] * S[2], S[3]], g, side });
+      const q = [v(A, a, i), v(B, b, i), v(B, b, j), v(A, a, j)]; for (const k of [0, 1, 2, 0, 2, 3]) push(g, q[k]); }
+  }
+  const cap = (R, z, nz, g) => { for (let i = 0; i < N; i++) { const j = (i + 1) % N, c = { p: [0, 0, z], n: [0, 0, nz], g }, a = { p: [R[i][0], R[i][1], z], n: [0, 0, nz], g }, b = { p: [R[j][0], R[j][1], z], n: [0, 0, nz], g }; (nz > 0 ? [c, a, b] : [c, b, a]).forEach(v => push(g, v)); } };
+  cap(rings[1], d, 1, 0); cap(rings[sect.length - 1], d - t, -1, 3);
+  const geo = new THREE.BufferGeometry(); let start = 0;
+  G.forEach((list, g) => { for (const v of list) { pos.push(...v.p); nor.push(...v.n); uv.push(...uvs(g, ...v.p, v.side)); uv1.push(v.side ? v.p[2] : v.p[0], v.p[1]); } if (list.length) geo.addGroup(start, list.length, g); start += list.length; });
+  // 修正三角形方向，讓面的朝向和法線一致
+  for (let i = 0; i < pos.length; i += 9) { const e1 = [0, 1, 2].map(k => pos[i + 3 + k] - pos[i + k]), e2 = [0, 1, 2].map(k => pos[i + 6 + k] - pos[i + k]); const c = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]; if (c[0] * (nor[i] + nor[i + 3] + nor[i + 6]) + c[1] * (nor[i + 1] + nor[i + 4] + nor[i + 7]) + c[2] * (nor[i + 2] + nor[i + 5] + nor[i + 8]) < 0) for (const [arr, n] of [[pos, 3], [nor, 3], [uv, 2], [uv1, 2]]) { const o = i / 3 * n; for (let k = 0; k < n; k++) [arr[o + n + k], arr[o + 2 * n + k]] = [arr[o + 2 * n + k], arr[o + n + k]]; } }
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setAttribute('uv1', new THREE.Float32BufferAttribute(uv1, 2));
+  return geo;
+}
+class GameBox {
+  constructor(g) { this.g = g; this.u = { uShelf: { value: 1 }, uBoost: { value: 1 } }; this.root = new THREE.Group(); this.lid = new THREE.Group(); this.root.add(this.lid); this.hover = 0; this.want = 0; this.enter = 0; this.slot = null; this.build(); }
+  build() {
+    const g = this.g, sz = this.sz = boxSize(g), { W, H, T } = sz, ld = T * .84;
+    this.free(); const paper = { roughness: 1, metalness: 1, normalMap: TX.paper, normalScale: new THREE.Vector2(.16, .16), clearcoat: .26, clearcoatRoughness: .26, specularIntensity: .5, envMapIntensity: 1.1 };
+    const mk = o => lit(new THREE.MeshPhysicalMaterial({ ...paper, ...o }), this.u);
+    const sp = drawSpine(g, sz), blank = canvas(4, 4), bc = blank.getContext('2d'); bc.fillStyle = g.color; bc.fillRect(0, 0, 4, 4); const bm = canvas(4, 4), mc = bm.getContext('2d'); mc.fillStyle = PAPER; mc.fillRect(0, 0, 4, 4);
+    this.mats = [mk({ map: texOf(blank), roughnessMap: texOf(bm, false) }), mk({ map: texOf(sp.cv), roughnessMap: texOf(sp.mv, false) }), mk({ color: mixc(g.color, '#000000', .18), metalness: 0, roughness: .55 }), M.liner];
+    this.mats[0].metalnessMap = this.mats[0].roughnessMap; this.mats[1].metalnessMap = this.mats[1].roughnessMap;
+    this.edge = mk({ color: mixc(g.color, '#000000', .5), metalness: 0, roughness: .62 });
+    const lg = shell(W, H, ld, .2, .22, { z0: 1 - .84, zs: .84 / ld, y: 0, H }), bg = shell(W - .5, H - .5, T - .28, .15, .2, { z0: 0, zs: 1 / T, y: 0, H });
+    this.lidMesh = new THREE.Mesh(lg, this.mats); this.lid.position.z = T / 2 - ld; this.lid.add(this.lidMesh);
+    bg.rotateY(Math.PI); this.tray = new THREE.Mesh(bg, [this.edge, this.edge, this.edge, M.velvet]); this.tray.position.z = T / 2 - .28;
+    this.root.add(this.tray); for (const m of [this.lidMesh, this.tray]) m.castShadow = m.receiveShadow = true; this.res = 0; this.paint(phone ? 192 : 256);
+  }
+  /* 櫃上用小圖，拿到眼前才換高解析度 */
+  async paint(px) {
+    if (this.res >= px) return; const g = this.g, token = this.token = {}, img = g.cover ? await loadImage(g.cover) : null; if (token !== this.token || this.dead) return;
+    if (img && !g.ratio && Math.abs(img.width / img.height - this.sz.W / this.sz.H) > .01) { g.ratio = Math.round(img.width / img.height * 1000) / 1000; this.build(); Room.layout(); return; }
+    this.res = px; const P = drawCover(g, this.sz, img, px), m = this.mats[0]; m.map.dispose(); m.roughnessMap.dispose(); m.map = texOf(P.cv); m.roughnessMap = m.metalnessMap = texOf(P.mv, false); Room.dirty = true;
+  }
+  free() { if (!this.mats) return; for (const m of [...this.mats.slice(0, 3), this.edge]) { m.map?.dispose(); m.roughnessMap?.dispose(); m.dispose(); } this.lidMesh.geometry.dispose(); this.tray.geometry.dispose(); this.lid.remove(this.lidMesh); this.root.remove(this.tray); }
+  dispose() { this.dead = true; this.free(); this.root.removeFromParent(); }
+}
+
+/* 盒內：天鵝絨襯墊上的卡牌、棋子與骰子 */
+const insert = new THREE.Group();
+function buildInsert(box) {
+  insert.traverse(o => o.geometry?.dispose()); insert.clear();
+  const { W, H, T } = box.sz, b = new Bin(), f = -T / 2 + T * .42, k = Math.min(W / 22, H / 26), w = W - 1.1, h = H - 1.1;
+  const pad = new THREE.Mesh(new RoundedBoxGeometry(w, h, T * .3, 3, .35), M.velvet); pad.position.z = f - T * .15; pad.receiveShadow = true; insert.add(pad);
+  const well = (x, y, ww, hh) => { const s = new THREE.Shape(), r = .7 * k, X = ww / 2, Y = hh / 2; s.moveTo(-X + r, -Y); s.lineTo(X - r, -Y); s.quadraticCurveTo(X, -Y, X, -Y + r); s.lineTo(X, Y - r); s.quadraticCurveTo(X, Y, X - r, Y); s.lineTo(-X + r, Y); s.quadraticCurveTo(-X, Y, -X, Y - r); s.lineTo(-X, -Y + r); s.quadraticCurveTo(-X, -Y, -X + r, -Y); b.add('well', new THREE.ShapeGeometry(s), { at: [x, y, f + .02] }); const pts = s.getPoints(5).map(p => V3(p.x, p.y, 0)); b.add('trim', new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true, 'catmullrom', .1), 90, .075, 5, true), { at: [x, y, f + .04] }); };
+  const hue = box.g.color, dark = mixc(hue, '#000000', .25);
+  // 中央徽章
+  const my = h * .24, R = Math.min(w * .3, h * .19); b.add('well', new THREE.CircleGeometry(R + .5, 48), { at: [0, my, f + .02] }); const cv = new Print(512, 512, 512, 512); cv.c.fillStyle = '#c9984a'; cv.c.fillRect(0, 0, 512, 512); cv.m.fillStyle = 'rgb(0,80,255)'; cv.m.fillRect(0, 0, 512, 512); const eng = x => { x.lineWidth = 9; circ(x, 256, 256, 224); x.stroke(); x.lineWidth = 3; circ(x, 256, 256, 206); x.stroke(); put(x, glyphOf(box.g), 256, 256, 138); }; cv.ink('#140803', eng);
+  const mm = new THREE.MeshStandardMaterial({ map: texOf(cv.cv), roughnessMap: texOf(cv.mv, false), metalness: 1, roughness: 1, envMapIntensity: 1.4 }); mm.metalnessMap = mm.roughnessMap; const disc = new THREE.Mesh(new THREE.CircleGeometry(R, 48), mm); disc.position.set(0, my, f + .5); insert.add(disc);
+  b.add('gold', new THREE.CylinderGeometry(R, R, .5, 48, 1, true), { rot: [Math.PI / 2, 0, 0], at: [0, my, f + .25] }); b.add('gold', new THREE.TorusGeometry(R, .16 * k, 8, 60), { at: [0, my, f + .5] });
+  // 兩疊牌
+  const cw = 6 * k, ch = 8.4 * k, cy = -h * .245; for (const s of [-1, 1]) { const cx = s * w * .27; well(cx, cy, cw + .9 * k, ch + .9 * k); b.add('page', new RoundedBoxGeometry(cw, ch, 1, 2, .1), { col: '#dccba4', at: [cx, cy, f + .35] }); b.add('paint', new RoundedBoxGeometry(cw, ch, .1, 1, .04), { col: s < 0 ? '#5d1118' : '#142a49', at: [cx, cy, f + .9] }); b.add('gold', new THREE.TorusGeometry(cw * .27, .06, 6, 36), { at: [cx, cy, f + .97] }); b.add('gold', new THREE.TorusGeometry(cw * .2, .035, 6, 36), { at: [cx, cy, f + .97] }); const e = new THREE.RingGeometry(cw * .06, cw * .15, 4); b.add('gold', e, { at: [cx, cy, f + .965] }); }
+  // 中間的骰子與棋子
+  for (const [y, col] of [[cy + ch * .3, '#e4d5b2'], [cy, dark], [cy - ch * .3, '#e4d5b2']]) { const s = Math.min(1.7 * k, w * .27 * 2 - cw - 1.6 * k); if (s < .7) break; b.add('paint', new RoundedBoxGeometry(s, s, s, 3, s * .16), { col, rot: [0, 0, y * .7], at: [0, y, f + s * .35] }); b.add('paint', new THREE.CircleGeometry(s * .12, 14), { col: col === '#e4d5b2' ? '#7c1720' : '#f0e2c0', at: [0, y, f + s * .856] }); }
+  b.flush(insert, { well: new THREE.MeshStandardMaterial({ color: '#160307', roughness: 1 }), trim: new THREE.MeshStandardMaterial({ color: '#b98a3e', metalness: 1, roughness: .35 }), gold: new THREE.MeshStandardMaterial({ color: '#d6a24c', metalness: 1, roughness: .28 }), page: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9 }), paint: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .35, clearcoat: .6 }) }, true);
+  box.root.add(insert);
+}
+
+/* 燈光：聚焦 */
+const spot = new THREE.SpotLight('#ffe9c8', 0, 0, .5, .85, 0); spot.castShadow = true; spot.shadow.mapSize.set(1024, 1024); spot.shadow.bias = -.0006; spot.shadow.normalBias = .06; spot.shadow.radius = 5; spot.shadow.camera.near = 20; spot.shadow.camera.far = 220;
+const front = new THREE.DirectionalLight('#ffd9a6', 0), rim = new THREE.DirectionalLight('#ff9c52', 0), rim2 = new THREE.DirectionalLight('#9db9e6', 0), inner = new THREE.PointLight('#ffb45e', 0, 0, 0), soloHemi = new THREE.HemisphereLight('#ffdcae', '#4a2410', .5);
+solo.add(spot, spot.target, front, front.target, rim, rim.target, rim2, rim2.target, inner, soloHemi);
+
+/* ════════════════════════════════════════════════════════════════
+   4. 後製：房間先畫進貼圖，再做景深模糊、壓暗與泛光。
+      房間沒變化時直接重用貼圖，手機也不會發燙
+   ════════════════════════════════════════════════════════════════ */
+const FX = {
+  init() {
+    const o = { type: THREE.HalfFloatType, depthBuffer: false };
+    this.room = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
+    this.lv = [2, 4, 8].map(k => ({ k, a: new THREE.WebGLRenderTarget(4, 4, o), b: new THREE.WebGLRenderTarget(4, 4, o) }));
+    this.blur = new THREE.ShaderMaterial({ depthTest: false, uniforms: { t: { value: null }, d: { value: new THREE.Vector2() } }, vertexShader: VS, fragmentShader: `
+      varying vec2 vUv; uniform sampler2D t; uniform vec2 d; void main(){ vec3 c=texture2D(t,vUv).rgb*.1964; 
+      c+=(texture2D(t,vUv+d*1.411).rgb+texture2D(t,vUv-d*1.411).rgb)*.2969; c+=(texture2D(t,vUv+d*3.294).rgb+texture2D(t,vUv-d*3.294).rgb)*.0945; c+=(texture2D(t,vUv+d*5.176).rgb+texture2D(t,vUv-d*5.176).rgb)*.0104; gl_FragColor=vec4(min(c,vec3(20.)),1.); }` });
+    this.out = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { t0: { value: this.room.texture }, t1: { value: this.lv[0].a.texture }, t2: { value: this.lv[1].a.texture }, t3: { value: this.lv[2].a.texture }, blur: { value: 0 }, dim: { value: 0 }, asp: { value: 1 } }, vertexShader: VS, fragmentShader: `
+      varying vec2 vUv; uniform sampler2D t0,t1,t2,t3; uniform float blur,dim,asp;
+      float rnd(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
+      void main(){ float l=blur*3.; vec3 a=texture2D(t0,vUv).rgb,b=texture2D(t1,vUv).rgb,c=texture2D(t2,vUv).rgb,d=texture2D(t3,vUv).rgb;
+        vec3 o=l<1.?mix(a,b,l):l<2.?mix(b,c,l-1.):mix(c,d,l-2.);
+        float ld=dot(d,vec3(.3,.6,.1)), lc=dot(c,vec3(.3,.6,.1)); o+=d*max(ld-.62,0.)/max(ld,.01)*.3+c*max(lc-1.1,0.)/max(lc,.01)*.16;
+        vec2 q=(vUv-.5)*vec2(min(asp,1.35),1.); float v=dot(q,q); o*=1.-smoothstep(.16,.78,v)*.62;
+        o*=mix(1.,min(1.,.24/max(dot(o,vec3(.3,.6,.1)),.01)),dim); o*=mix(1.,.13-.05*smoothstep(0.,.5,v),dim); o=mix(o,o*vec3(1.,.84,.72),dim*.6);
+        gl_FragColor=vec4(o,1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        gl_FragColor.rgb+=(rnd(gl_FragCoord.xy)-.5)/170.; }` });
+  },
+  size(w, h) { this.room.setSize(w, h); for (const l of this.lv) for (const r of [l.a, l.b]) r.setSize(Math.max(2, w / l.k | 0), Math.max(2, h / l.k | 0)); this.out.uniforms.asp.value = w / h; },
+  capture() {
+    renderer.setRenderTarget(this.room); renderer.clear(); renderer.render(scene, camera);
+    let src = this.room.texture;
+    for (const l of this.lv) { const u = this.blur.uniforms; for (const [s, t, x, y] of [[src, l.b, 1, 0], [l.b.texture, l.a, 0, 1]]) { u.t.value = s; u.d.value.set(x / l.a.width, y / l.a.height); blit(this.blur, t); } src = l.a.texture; }
+  },
+  show() { renderer.setRenderTarget(null); QUAD.material = this.out; renderer.render(qScene, qCam); renderer.clearDepth(); renderer.render(solo, camera); }
+};
+
+/* 光束、浮塵、開盒時揚起的金粉 */
+const beam = new THREE.Group(), BU = { on: { value: 0 }, time: { value: 0 }, hw: { value: 40 }, foc: { value: V3(0, 0, 0) }, pr: { value: 1 } };
+const NOISE = `float h1(vec2 p){ return fract(sin(dot(p,vec2(41.3,289.1)))*45758.5); } float ns(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y); }`;
+const beamMat = k => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: k > .5, blending: THREE.AdditiveBlending, uniforms: { ...BU, k: { value: k } },
+  vertexShader: 'varying vec2 p; void main(){ p=position.xy; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+  fragmentShader: `varying vec2 p; uniform float on,time,hw,k; ${NOISE}
+   void main(){ float y=(hw*1.25-p.y)/(hw*2.); float w=mix(.2,.86,clamp(y,0.,1.3))*hw; float x=(p.x+ (1.-y)*hw*.16)/w;
+     float b=exp(-x*x*2.1)*(1.-smoothstep(.35,1.32,y))*smoothstep(-.1,.1,y); float a=x*3.2; float st=.72+.28*ns(vec2(a*1.7+time*.05,time*.06))+.16*(ns(vec2(a*4.3-time*.08,2.))-.5);
+     float sm=.8+.2*ns(vec2(p.x*.07,p.y*.05+time*.12)); gl_FragColor=vec4(vec3(1.,.83,.56)*b*st*sm*on*k,1.); }` });
+const beamA = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), beamMat(.62)), beamB = new THREE.Mesh(beamA.geometry, beamMat(.07)); beamA.material.depthTest = true; beamA.renderOrder = -2; beamB.renderOrder = 8; solo.add(beamA, beamB);
+const poolMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: BU, vertexShader: 'varying vec2 u; void main(){ u=uv*2.-1.; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'varying vec2 u; uniform float on; void main(){ float r=length(u); gl_FragColor=vec4(vec3(1.,.72,.4)*pow(max(0.,1.-r),2.2)*.3*on,1.); }' });
+const pool = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), poolMat); pool.renderOrder = -3; solo.add(pool);
+function motes(n, vert, uni) {
+  const g = new THREE.BufferGeometry(), a = new Float32Array(n * 3), r = rng(n); for (let i = 0; i < n * 3; i++) a[i] = r(); g.setAttribute('position', new THREE.BufferAttribute(a, 3));
+  const p = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, uniforms: { ...BU, ...uni }, vertexShader: vert, fragmentShader: 'varying float a; varying vec3 c; void main(){ float r=length(gl_PointCoord-.5)*2.; float s=1.-smoothstep(.15,1.,r); if(a<=0.||s<=0.) discard; gl_FragColor=vec4(c*a*s,1.); }' }));
+  p.frustumCulled = false; p.renderOrder = 9; solo.add(p); return p;
+}
+const dust = motes(phone ? 150 : 260, `uniform float time,on,hw,pr; uniform vec3 foc; varying float a; varying vec3 c; void main(){
+  vec3 r=position; float t=time*(.4+r.z*.6); vec3 p=vec3(fract(r.x+.013*t+.02*sin(t*.5+r.y*40.)),fract(r.y-.011*t+.015*sin(t*.37+r.x*50.)),r.z)*2.-1.;
+  vec3 w=foc+p*vec3(hw*1.9,hw*1.15,24.)+vec3(0.,0.,8.); float y=(hw*1.25-(w.y-foc.y))/(hw*2.); float x=(w.x-foc.x+(1.-y)*hw*.16)/(mix(.2,.86,clamp(y,0.,1.3))*hw);
+  float inb=exp(-x*x*2.4)*(1.-smoothstep(.6,1.35,y)); a=mix(.05,.03+inb*.62,on)*(.45+.55*sin(time*(.5+r.x)+r.y*60.))*(1.-smoothstep(.8,1.,abs(p.x)))*(1.-smoothstep(.8,1.,abs(p.y))); c=vec3(1.,.8,.5);
+  vec4 m=viewMatrix*vec4(w,1.); gl_Position=projectionMatrix*m; gl_PointSize=pr*(1.4+pow(r.x*r.y,2.)*11.)*130./-m.z; if(gl_PointSize>5.*pr) a*=.32; }`, {});
+const EM = { t: { value: -1 }, org: { value: V3(0, 0, 0) }, ext: { value: new THREE.Vector2(10, 13) } };
+const embers = motes(170, `uniform float t,pr; uniform vec3 org; uniform vec2 ext; varying float a; varying vec3 c; void main(){ vec3 r=position; float d=r.z*.55, k=t-d, L=1.6+r.x*2.2; a=0.; gl_PointSize=0.; gl_Position=vec4(2.);
+  if(t>0.&&k>0.&&k<L){ float s=1.-exp(-k*1.7); vec3 p=org+vec3((r.x*2.-1.)*ext.x*(1.+s*.9),(r.y*2.-1.)*ext.y+s*(5.+r.z*17.),s*(6.+r.y*20.)); p.x+=sin(k*2.+r.y*30.)*1.2; vec4 m=viewMatrix*vec4(p,1.); gl_Position=projectionMatrix*m; gl_PointSize=pr*(1.6+r.y*r.x*4.)*130./-m.z; a=smoothstep(0.,.15,k)*(1.-smoothstep(L*.4,L,k))*(.55+.45*sin(k*13.+r.x*50.))*1.1; c=mix(vec3(1.,.55,.18),vec3(1.,.86,.5),r.y); } }`, EM);
+
+/* ════════════════════════════════════════════════════════════════
+   5. 音效：即時合成，不需要任何音檔
+   ════════════════════════════════════════════════════════════════ */
+const Snd = {
+  on: (() => { try { return localStorage.getItem('game-cabinet-sound') !== 'off'; } catch { return true; } })(), ctx: null,
+  wake() { if (!this.on) return null; try { this.ctx ??= new (window.AudioContext || window.webkitAudioContext)(); if (this.ctx.state === 'suspended') this.ctx.resume(); if (!this.buf) { const b = this.buf = this.ctx.createBuffer(1, this.ctx.sampleRate * 2, this.ctx.sampleRate), d = b.getChannelData(0); let l = 0; for (let i = 0; i < d.length; i++) { l = l * .6 + (Math.random() * 2 - 1) * .4; d[i] = l; } } return this.ctx; } catch { return null; } },
+  noise(t, dur, f0, f1, q, vol, att = .03, type = 'bandpass') { const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.buf; s.loop = true; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur); g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + att); g.gain.exponentialRampToValueAtTime(.0001, t + dur); s.connect(f).connect(g).connect(c.destination); s.start(t, Math.random()); s.stop(t + dur + .05); },
+  thump(t, f, vol, dur = .16) { const c = this.ctx, o = c.createOscillator(), g = c.createGain(); o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * .45, t + dur); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur); o.connect(g).connect(c.destination); o.start(t); o.stop(t + dur + .02); },
+  play(k) { const c = this.wake(); if (!c) return; const t = c.currentTime + .01;
+    if (k === 'pull') { this.noise(t, .46, 520, 1500, .9, .2, .07); this.noise(t + .04, .36, 2600, 4200, 1.4, .05, .06); this.thump(t + .4, 120, .08, .1); }
+    if (k === 'lamp') { this.noise(t, .03, 3200, 2200, 2, .35, .002); this.thump(t + .012, 210, .12, .06); }
+    if (k === 'back') { this.noise(t, .42, 1500, 480, .9, .17, .05); }
+    if (k === 'thud') { this.thump(t, 96, .42, .2); this.noise(t, .09, 700, 260, .8, .3, .004); }
+    if (k === 'lid') { this.noise(t, .55, 260, 2400, .6, .26, .2); this.noise(t + .12, .7, 5200, 2400, .5, .06, .12, 'highpass'); this.thump(t + .3, 170, .16, .13); [523, 784, 1175].forEach((f, i) => this.chime(t + .42 + i * .07, f, .035)); }
+    if (k === 'shut') { this.noise(t, .3, 1500, 300, .7, .18, .05); this.thump(t + .26, 120, .3, .16); } },
+  chime(t, f, v) { const c = this.ctx, o = c.createOscillator(), g = c.createGain(); o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(v, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + 1.6); o.connect(g).connect(c.destination); o.start(t); o.stop(t + 1.7); }
+};
+
+/* ════════════════════════════════════════════════════════════════
+   6. 房間：排版、鏡頭、互動
+   ════════════════════════════════════════════════════════════════ */
+const damp = (a, b, k, dt) => Math.abs(b - a) < 1e-3 ? b : lerp(a, b, 1 - Math.exp(-k * dt));
+const PW = { king: 7, queen: 6.4, rook: 6, pawn: 5, books: 20, hourglass: 7.4, armillary: 16, dice: 9, chest: 16.5, decanter: 17, cards: 9 };
+const view = { w: 1, h: 1, vis: 95, pxcm: 9, y0: 0, y1: 0, dist: 100 }, ptr = { x: 0, y: 0, sx: 0, sy: 0, over: false };
+let addCard, addAt = null, hot = null, focus = null, lamp = 0;
+
+const Room = {
+  boxes: new Map(), dirty: true, sig: '',
+  /* 資料變動 → 更新盒子 */
+  sync() {
+    const ids = new Set(Store.games.map(g => g.id));
+    for (const [id, b] of this.boxes) if (!ids.has(id)) { if (focus?.box === b) endFocus(true); b.dispose(); this.boxes.delete(id); }
+    for (const g of Store.games) {
+      const b = this.boxes.get(g.id), s = JSON.stringify([g.name, g.nameEn, g.cover, g.color, g.minPlayers, g.maxPlayers, g.minutes, g.type, g.ratio, g.icon]);
+      if (!b) { const n = new GameBox({ ...g }); n.sig = s; if (this.started) n.enter = 34; this.boxes.set(g.id, n); scene.add(n.root); }
+      else if (b.sig !== s) { b.sig = s; b.g = { ...g }; b.build(); if (focus?.box === b) { b.paint(HI()); fillPlate(b.g); if (focus.o > 0) buildInsert(b); } }
+      else { b.g.url = g.url; if (focus?.box === b) fillPlate(b.g); }
+    }
+    this.layout(); this.list();
+  },
+  layout() {
+    if (!view.ready) return;
+    const boxes = Store.games.map(g => this.boxes.get(g.id)).filter(Boolean), { cols, bw } = rooms, free = bw - 5, cap = Math.max(bw > 50 ? 4 : 3, Math.ceil(boxes.length / (cols * 3)));
+    const bays = [[]]; let x = 0;
+    boxes.forEach(b => { const w = b.sz.T + .45; if (x + w > free || bays.at(-1).length >= cap) { bays.push([]); x = 0; } bays.at(-1).push(b); x += w; });
+    const edit = Store.canEdit; let addBay = -1; if (edit) { if (x + 12 > free) { bays.push([]); } addBay = bays.length - 1; }
+    const rows = Math.max(3, Math.ceil(bays.length / cols)), sig = [cols, rows, bw.toFixed(1)].join();
+    if (sig !== this.sig) { rooms.rows = rows; this.sig = sig; buildCabinet(); this.lens(); }
+    this.decorOcc = [];
+    drop(decor); const bin = new Bin(); addAt = null;
+    for (let i = 0; i < cols * rows; i++) {
+      const c = i % cols, r = rows - 1 - Math.floor(i / cols), ox = cab.x0 + c * cab.px, oy = BASE + r * PY, list = bays[i] || []; let px = 2.6;
+      list.forEach((b, k) => {
+        const j = hash(b.g.name + 'z'), { T, H, W } = b.sz; let lean = 0, cx = px + T / 2, cy = H / 2, ww = T;
+        const prev = list[k - 1]; if (k > 1 && k === list.length - 1 && !(i === addBay && free - px < T + 16)) { const g = 1.5 + (j % 10) / 10; lean = H <= prev.sz.H ? Math.asin(g / H) : Math.atan(g / prev.sz.H); const X = px + g - .3; cx = X + T / 2 * Math.cos(lean) - H / 2 * Math.sin(lean); cy = T / 2 * Math.sin(lean) + H / 2 * Math.cos(lean); ww = g + T * Math.cos(lean); }
+        b.slot = { c, r, x: ox + cx, y: oy + cy, z: SPINE_Z - .4 - (j % 13) / 10 - W / 2, lean, lx: cx }; px += ww + .3 + (j >>> 8 & 7) / 40;
+        if (!b.pos) b.pos = V3(b.slot.x, b.slot.y, b.slot.z);
+      });
+      if (i === addBay) { px += 1; addAt = { x: ox + px + 4.6, y: oy, c, r }; px += 10; }
+      // 剩下的空間擺些小物
+      const place = (n, x, y, z, c) => { const t = new Bin(), s = PROPS[n](t, 0, 0, 0, rr, c); for (const [k, l] of Object.entries(t.b)) for (const g of l) { g.scale(PROP_K, PROP_K, PROP_K); g.translate(x, y, z); (bin.b[k] ??= []).push(g); } return s.map(v => v * PROP_K); };
+      const left = bw - 3 - px, rr = rng(i * 131 + 7), set = SETS[ORDER[i % 9]], fill = ['rook', 'cards', 'pawn', 'queen'], spin = [...fill.slice(i % 4), ...fill.slice(0, i % 4)], use = []; let tot = 0;
+      for (const n of list.length || i === addBay ? [...set].reverse().concat(spin) : set.concat(spin)) { const w = PW[n.split('+')[0]] * PROP_K; if (tot + w + 2.5 * (use.length + 1) <= left && use.length < 4 && !use.includes(n)) { use.push(n); tot += w; } }
+      const gap = Math.min((left - tot) / (use.length + 1), list.length ? 6 : 11); let dx = list.length ? bw - 3 - tot - gap * (use.length - .5) - gap * .4 : (bw - tot - gap * (use.length - 1)) / 2;
+      use.forEach((n, k) => { const [a, on] = n.split('+'), w = PW[a] * PROP_K, cx = dx + w / 2, z = 17 + (rr() - .4) * 5; const s = place(a, ox + cx, oy + .02, z, k % 2); this.decorOcc.push([c, r, cx - s[0] * .42, cx + s[0] * .42, s[1] * .93, z + s[2] * .42, s[2] * .84]); if (on) { const q = place(on, ox + cx + (rr() - .5) * 4, oy + s[1] + .02, z - .5, 0); this.decorOcc.push([c, r, cx - q[0] * .4, cx + q[0] * .4, s[1] + q[1] * .9, z + 2, 5]); } dx += w + gap; });
+    }
+    bin.flush(decor, M);
+    addCard.visible = !!addAt; if (addAt) addCard.position.set(addAt.x, addAt.y, SPINE_Z - 5);
+    this.dirty = true;
+  },
+  /* 把每個盒子的位置寫進陰影貼圖 */
+  shade() {
+    const d = occ.data, n = {}, w = rooms.cols * KOCC; d.fill(0);
+    const put = (c, r, x0, x1, h, z1, dp, sgn) => { const k = c + ',' + r, i = n[k] = (n[k] ?? -1) + 1; if (i >= KOCC) return; const o = (r * w + c * KOCC + i) * 4; d[o] = x0; d[o + 1] = x1; d[o + 2] = h; d[o + 3] = sgn * (Math.floor(z1 * 10) + Math.min(.99, dp / 100)); };
+    for (const b of this.boxes.values()) if (b.slot && b.root.parent === scene && b.enter < 3) { const s = b.slot, sh = Math.abs(Math.sin(s.lean)) * b.sz.H / 2, cx = b.pos.x - (cab.x0 + s.c * cab.px); put(s.c, s.r, cx - b.sz.T / 2 + sh + .06, cx + b.sz.T / 2 - sh - .06, b.sz.H - .1, b.root.position.z + b.sz.W / 2 - .1, b.sz.W, 1); }
+    for (const o of this.decorOcc || []) put(...o, -1);
+    if (addAt) put(addAt.c, addAt.r, addAt.x - 3.6 - (cab.x0 + addAt.c * cab.px), addAt.x + 3.6 - (cab.x0 + addAt.c * cab.px), 9.5, SPINE_Z - 5.4, 1, -1);
+    occ.tex.needsUpdate = true;
+  },
+  /* 螢幕尺寸 → 幾格寬、一次看到多少公分 */
+  resize() {
+    const cv = $('stage'), w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return; const asp = w / h;
+    view.w = w; view.h = h; view.ready = true; view.vis = Math.max(clamp(h / 8.6, 50, 98), Math.min(50 / asp, 112)); view.pxcm = h / view.vis;
+    const vw = view.vis * asp, cols = clamp(Math.round((vw - 8) / 74), 1, 4); rooms.cols = cols; rooms.SW = vw < 60 ? 3.6 : 8; rooms.MW = 6;
+    rooms.bw = clamp((vw * (vw < 60 ? .985 : .9) - rooms.SW * 2 - (cols - 1) * rooms.MW) / cols, 38, 72);
+    this.dpr ??= Math.min(devicePixelRatio || 1, 2); renderer.setPixelRatio(this.dpr); renderer.setSize(w, h, false); FX.size(Math.round(w * this.dpr), Math.round(h * this.dpr)); BU.pr.value = this.dpr;
+    camera.aspect = asp; view.dist = view.vis / 2 / Math.tan(FOV * Math.PI / 360); camera.far = 700; camera.updateProjectionMatrix(); this.sig = ''; this.layout(); this.lens();
+  },
+  lens() { view.y0 = cab.H + (view.vis > 90 ? 9 : 5) - view.vis / 2; view.y1 = Math.min(view.y0, view.vis / 2 - 5); $('track').style.height = Math.round(view.h + (view.y0 - view.y1) * view.pxcm) + 'px'; this.dirty = true; },
+  showGame(b) { const y = clamp(b.slot.y, view.y1, view.y0); scrollTo({ top: (view.y0 - y) * view.pxcm, behavior: calm ? 'auto' : 'smooth' }); },
+  list() {
+    $('list').replaceChildren(...Store.games.map(g => { const b = document.createElement('button'); b.textContent = `${g.name}${g.nameEn ? ' ' + g.nameEn : ''}`; b.onclick = () => startFocus(this.boxes.get(g.id)); b.onfocus = () => { if (!b.matches(':focus-visible')) return; const x = this.boxes.get(g.id); setHot(x); this.showGame(x); }; b.onblur = () => setHot(null); return b; }));
+  }
+};
+const HI = () => phone ? 900 : 1280;
+
+function makeAddCard() {
+  const cv = new Print(360, 420, 360, 420); cv.c.fillStyle = '#123427'; cv.c.fillRect(0, 0, 360, 420); cv.m.fillStyle = 'rgb(0,175,0)'; cv.m.fillRect(0, 0, 360, 420);
+  cv.foil(x => { x.lineWidth = 7; x.strokeRect(20, 20, 320, 380); x.lineWidth = 2; x.strokeRect(33, 33, 294, 354); x.fillRect(171, 100, 18, 130); x.fillRect(115, 156, 130, 18); x.textAlign = 'center'; x.font = `900 58px ${CJK}`; x.fillText('新增桌遊', 180, 322); });
+  const g = new THREE.Group(), b = new Bin(), t = -.2; const mat = lit(new THREE.MeshPhysicalMaterial({ map: texOf(cv.cv), roughnessMap: texOf(cv.mv, false), metalness: 1, specularIntensity: .25 }), { uBoost: { value: .4 } }, true); mat.metalnessMap = mat.roughnessMap;
+  const p = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 8.4), mat); p.rotation.x = t; p.position.set(0, 5.2, .42); g.add(p);
+  b.box('brassD', 0, 0, 0, 7.9, 9.1, .6, { r: .2, rot: null }); b.b.brassD[0].translate(0, 0, 0).rotateX(t).translate(0, 5.2, 0); b.box('brassD', 0, .3, -.4, 6.6, .6, 4.2, { r: .2 }); b.flush(g, M); return g;
+}
+
+/* ── 指向與點擊 ── */
+const ray = new THREE.Raycaster();
+function pick(px, py, pad = 0) {
+  ray.setFromCamera(new THREE.Vector2(px / view.w * 2 - 1, 1 - py / view.h * 2), camera); const { origin: o, direction: d } = ray.ray, at = z => { const t = (z - o.z) / d.z; return [o.x + d.x * t, o.y + d.y * t]; };
+  if (addAt) { const [x, y] = at(SPINE_Z - 5); if (Math.abs(x - addAt.x) < 4.4 + pad && y > addAt.y - pad && y < addAt.y + 10.5 + pad) return 'add'; }
+  let best = null, bd = 1e9; for (const b of Room.boxes.values()) { if (!b.slot) continue; const [x, y] = at(SPINE_Z), dx = Math.abs(x - b.slot.x) - b.sz.T / 2, dy = Math.abs(y - b.slot.y) - b.sz.H / 2, m = Math.max(dx, dy); if (m < pad + .15 && m < bd) { bd = m; best = b; } } return best;
+}
+function setHot(h) { if (hot === h) return; if (hot && hot !== 'add') hot.want = 0; hot = h; if (h && h !== 'add') { h.want = 1; h.paint(phone ? 512 : 640); } document.body.classList.toggle('hit', !!h); $('tip').classList.toggle('on', !!h && !matchMedia('(hover:none)').matches); if (h) $('tip').textContent = h === 'add' ? '新增桌遊' : h.g.name; }
+const bgTarget = t => t === $('stage') || t === document.body || t === document.documentElement || t === $('track');
+addEventListener('pointermove', e => { if (e.pointerType === 'touch') return; ptr.x = e.clientX / view.w * 2 - 1; ptr.y = e.clientY / view.h * 2 - 1; ptr.cx = e.clientX; ptr.cy = e.clientY; if (!focus) setHot(bgTarget(e.target) ? pick(e.clientX, e.clientY) : null); });
+document.addEventListener('pointerleave', () => { if (!focus) setHot(null); });
+addEventListener('click', e => { if (focus || !bgTarget(e.target) || document.querySelector('dialog[open]') || !Room.started) return; const h = pick(e.clientX, e.clientY, matchMedia('(hover:none)').matches ? .9 : .2); if (h === 'add') openForm(); else if (h) startFocus(h); });
+
+/* ── 抽盒／放回／開盒：全部由 p（抽出進度）與 o（開蓋進度）決定，隨時可反向 ── */
+const eio = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2, eo = t => 1 - Math.pow(1 - t, 3);
+function startFocus(b) {
+  if (!b?.slot || document.querySelector('dialog[open]')) return; if (focus) return;
+  setHot(null); b.want = 0; focus = { box: b, p: 0, dir: 1, o: 0, od: 0, rx: 0, ry: 0, vx: 0, vy: 0, dx: 0, dy: 0, t: 0, h0: b.hover, last: document.activeElement };
+  const z0 = b.slot.z + b.hover * 4.2; focus.z0 = z0; fillPlate(b.g); $('inspect').classList.add('on'); document.body.classList.add('locked'); $('list').inert = $('tools').inert = true; $('tip').classList.remove('on'); target(true);
+  focus.zc = SPINE_Z + 8 + b.sz.W / 2; b.paint(HI()); Snd.play('pull');
+}
+function fillPlate(g) {
+  const h = $('iName'); h.textContent = g.name; if (g.nameEn) { const s = document.createElement('span'); s.textContent = g.nameEn; h.append(s); }
+  $('iInfo').replaceChildren(...[g.minPlayers && (g.minPlayers === g.maxPlayers ? `${g.minPlayers} 人` : `${g.minPlayers}–${g.maxPlayers} 人`), g.minutes && `${g.minutes} 分鐘`, g.type].filter(Boolean).map(t => { const s = document.createElement('span'); s.textContent = t; return s; }));
+  const go = $('iGo'); g.url ? go.href = g.url : go.removeAttribute('href'); plateState();
+}
+function plateState(msg) { if (!focus) return; const g = focus.box.g, op = focus.od > 0 || focus.o > .5; $('iOpen').hidden = op; $('iGo').hidden = !op || !g.url; $('hint').textContent = msg ?? (op ? (g.url ? '' : Store.canEdit ? '這款還沒有網址，點「編輯」填上就能玩。' : '這款還沒有開放遊玩。') : ''); }
+/* 聚焦位置：依螢幕剩餘空間決定離鏡頭多近；開盒後替盒蓋讓出位置 */
+function target(now) {
+  const f = focus, { W, H, T } = f.box.sz, side = $('plate').getBoundingClientRect(), bottom = Math.min(view.h, innerHeight), top = 26, ph = $('plate').offsetHeight + 34, ah = bottom - ph - top, wide = view.w / ah > 1.25, tan = 2 * Math.tan(FOV * Math.PI / 360);
+  const make = op => { const nw = op && wide ? W * 2.3 : W * 1.08, nh = op && !wide ? H * 1.62 : H * 1.06, vh = Math.max(nh * view.h / (ah * .92), nw * view.h / (view.w * .86), 36), px = view.h / vh, oy = (view.h / 2 - (top + ah / 2)) / px;
+    // 視野小的時候（手機橫放）鏡頭離櫃子很近，改成把盒子等比縮小，避免卡在層架裡
+    const d = vh / tan + T / 2, m = view.dist - 20 - W / 2, k = Math.min(1, m / d);
+    return { x: (op && wide ? W * .6 : 0) * k, y: (oy + (op && !wide ? -H * .3 : 0)) * k, d: d * k, vh: vh * k, k }; };
+  f.wide = wide; f.a = make(false); f.b = make(true);
+}
+const Q = [0, 1, 2, 3].map(() => new THREE.Quaternion()), AX = [V3(1, 0, 0), V3(0, 1, 0), V3(0, 0, 1)];
+function stepFocus(dt) {
+  const f = focus, b = f.box, s = b.slot, T = calm ? .45 : 1.45; f.t += dt;
+  if (f.od < 0 || f.dir > 0) { f.o = clamp(f.o + f.od * dt / (calm ? .4 : f.od > 0 ? 1.25 : .7), 0, 1); }
+  const was = f.p; if (!(f.dir < 0 && f.o > .04)) f.p = clamp(f.p + f.dir * dt / T, 0, 1);
+  if (f.dir > 0 && was < .52 && f.p >= .52) { Snd.play('lamp'); } if (f.dir > 0 && f.p > .72) $('inspect').classList.add('ready');
+  if (f.p <= 0 && f.dir < 0) { Snd.play('thud'); b.hover = 0; b.kick = 1; endFocus(); return; }
+  // 位置
+  const oe = eio(f.o), P = k => lerp(f.a[k], f.b[k], oe), camY = view.cy, zt = camera.position.z - P('d'), z = lerp(f.z0, zt, eio(f.p)); let q = 0;
+  f.pc ??= (() => { let a = 0, c = 1; const zz = camera.position.z - f.a.d; for (let i = 0; i < 24; i++) { const m = (a + c) / 2; lerp(f.z0, zz, eio(m)) < f.zc ? a = m : c = m; } return c; })();
+  q = clamp((f.p - f.pc) / (1 - f.pc), 0, 1); const e = eio(q), arc = Math.sin(e * Math.PI), bob = calm ? 0 : Math.sin(f.t * 1.1) * .22 * e;
+  // 用視角而不是座標內插，盒子靠近鏡頭時才不會被透視甩出畫面
+  const dz = camera.position.z - z, d0 = camera.position.z - f.zc, dT = P('d'); b.root.position.set(q <= 0 ? s.x : view.cx + lerp((s.x - view.cx) / d0, P('x') / dT, e) * dz, q <= 0 ? s.y : camY + lerp((s.y - camY) / d0, P('y') / dT, e) * dz + arc * 1.6 + bob, z);
+  b.root.scale.setScalar(lerp(1, P('k'), e));
+  // 傾斜：滑鼠跟隨＋拖曳，帶一點彈性
+  const live = q > .55 ? 1 : 0, amp = f.o > .3 ? .5 : 1, wx = live * amp * ((f.drag ? 0 : ptr.y * .17) + f.dy), wy = live * amp * ((f.drag ? 0 : ptr.x * .3) + f.dx);
+  if (!f.drag) { f.dx = damp(f.dx, 0, 3.2, dt); f.dy = damp(f.dy, 0, 3.2, dt); } if (calm) { f.rx = wx; f.ry = wy; } else { f.vx += ((wx - f.rx) * 70 - f.vx * 13) * dt; f.vy += ((wy - f.ry) * 70 - f.vy * 13) * dt; f.rx += f.vx * dt; f.ry += f.vy * dt; }
+  const tip = f.p < f.pc ? Math.sin(f.p / f.pc * Math.PI) * .035 : 0, back = q <= 0 ? 0 : 1 - Math.pow(1 - q, 3) * Math.cos(q * 5.2), yaw = Math.PI / 2 * (1 - (calm ? e : lerp(e, back, .45) * smooth(0, .3, q)));
+  Q[0].setFromAxisAngle(AX[2], s.lean * (1 - e)); Q[1].setFromAxisAngle(AX[0], tip + f.rx * e); Q[2].setFromAxisAngle(AX[1], yaw + f.ry * e); b.root.quaternion.copy(Q[0]).multiply(Q[1]).multiply(Q[2]);
+  // 盒蓋
+  const { W, H, T: th } = b.sz, up = eo(clamp(f.o / .45, 0, 1)), mv = eio(clamp((f.o - .2) / .8, 0, 1)), L = b.lid;
+  L.position.set(f.wide ? -W * 1.2 * mv : 0, (f.wide ? H * .02 : H * .97) * mv + Math.sin(mv * Math.PI) * (f.wide ? H * .1 : 0), th / 2 - th * .84 + up * (th * .9 + 4) - mv * (f.wide ? 5 : 9)); L.rotation.set(f.wide ? -.05 * mv - Math.sin(mv * Math.PI) * .25 : -1.0 * mv, f.wide ? .34 * mv : 0, f.wide ? .05 * mv : 0);
+  // 換場：盒子離開書櫃後，改由聚光燈的場景接手
+  const out = f.p >= f.pc; if (out !== f.out) { f.out = out; (out ? solo : scene).add(b.root); Room.dirty = true; } if (!out) { Room.dirty = true; }
+  const k = smooth(.12, .75, q), fl = f.dir > 0 && k > .02 && k < .5 && !calm ? .72 + .28 * Math.sin(f.t * 47) : 1; lamp = k * fl;
+  b.u.uShelf.value = 1 - smooth(0, .45, q); FX.out.uniforms.blur.value = smooth(0, .85, q) * .86; FX.out.uniforms.dim.value = smooth(.05, .7, q);
+  const c = b.root.position; spot.position.set(c.x - 13, c.y + 80, c.z + 52); spot.target.position.set(c.x, c.y - 1, c.z); spot.intensity = 9.5 * lamp; spot.angle = .42;
+  front.position.set(-120, 210, 120); front.intensity = lerp(1.5, .4, k); soloHemi.intensity = lerp(.5, .3, k); rim.position.set(c.x + 60, c.y + 34, c.z - 50); rim.target.position.copy(c); rim.intensity = 2.4 * k; rim2.position.set(c.x - 70, c.y - 6, c.z - 24); rim2.target.position.copy(c); rim2.intensity = .7 * k;
+  inner.position.set(c.x + 1, c.y - H * .1, c.z + 9); inner.intensity = .75 * smooth(.25, .8, f.o); BU.on.value = lamp; BU.foc.value.set(c.x, c.y, c.z); BU.hw.value = P('vh') * .55;
+  beamA.position.set(c.x, c.y, c.z - 16); beamB.position.set(c.x, c.y, c.z + 14); pool.position.set(c.x, c.y - H * .62, c.z - 12); pool.scale.set(W * 4.4, H * .8, 1);
+  EM.org.value.set(c.x, c.y, c.z); EM.ext.value.set(W * .4, H * .4); if (f.od > 0 && f.o > .22) EM.t.value = (EM.t.value < 0 ? 0 : EM.t.value) + dt; else if (f.o < .1) EM.t.value = -1;
+}
+function putBack() { const f = focus; if (!f || f.dir < 0) return; f.dir = -1; clearTimeout(f.timer); if (f.o > 0) { f.od = -1; Snd.play('shut'); setTimeout(() => focus === f && Snd.play('back'), 850); } else setTimeout(() => focus === f && Snd.play('back'), calm ? 0 : 500); $('inspect').classList.remove('ready'); }
+function endFocus(hard) {
+  const f = focus, b = f.box; focus = null; clearTimeout(f.timer); b.u.uShelf.value = 1; insert.removeFromParent(); b.lid.position.set(0, 0, b.sz.T / 2 - b.sz.T * .84); b.lid.rotation.set(0, 0, 0);
+  b.root.scale.setScalar(1); if (!hard) scene.add(b.root); FX.out.uniforms.blur.value = FX.out.uniforms.dim.value = 0; BU.on.value = 0; EM.t.value = -1; lamp = 0; b.res = Math.min(b.res, 641);
+  $('inspect').classList.remove('on', 'ready'); document.body.classList.remove('locked'); $('list').inert = $('tools').inert = false; Room.dirty = true;
+  const i = Store.games.findIndex(g => g.id === b.g.id); if (f.last && f.last !== document.body) $('list').children[i]?.focus({ preventScroll: true });
+}
+function openBox() {
+  const f = focus; if (!f || f.dir < 0 || f.od > 0 || f.p < .8) return; buildInsert(f.box); f.od = 1; f.dx = f.dy = 0; Snd.play('lid'); plateState(); target();
+  const url = f.box.g.url; if (!url) return;
+  // 等盒蓋掀開再開新分頁；時間壓在 1 秒內，瀏覽器才會認定是使用者的點擊
+  f.timer = setTimeout(() => { let w = null; try { w = window.open(url, '_blank'); if (w) w.opener = null; } catch {} if (focus === f) { if (!w) plateState('瀏覽器擋下了新分頁，請點「進入遊戲」。'); $('iGo').focus({ preventScroll: true }); } }, calm ? 350 : 930);
+}
+{ // 聚焦時的手勢
+  const el = $('inspect'); let d = null; const hit = e => { ray.setFromCamera(new THREE.Vector2(e.clientX / view.w * 2 - 1, 1 - e.clientY / view.h * 2), camera); return ray.intersectObject(focus.box.root, true).length > 0; };
+  el.addEventListener('pointerdown', e => { if (!focus || e.target.closest('#plate')) return; d = { x: e.clientX, y: e.clientY, m: 0, ox: focus.dx, oy: focus.dy }; try { el.setPointerCapture(e.pointerId); } catch {} });
+  el.addEventListener('pointermove', e => { if (!d || !focus) return; const x = e.clientX - d.x, y = e.clientY - d.y; d.m = Math.max(d.m, Math.hypot(x, y)); if (d.m > 7) { focus.drag = true; if (e.pointerType !== 'touch') { ptr.x = ptr.y = 0; } focus.dx = clamp(d.ox + x * .006, -.75, .75); focus.dy = clamp(d.oy + y * .005, -.5, .5); } });
+  const up = e => { if (!d || !focus) { d = null; return; } const tap = d.m <= 7 && e.type === 'pointerup'; d = null; focus.drag = false; if (!tap) return; if (hit(e)) { if (focus.p > .8 && focus.dir > 0) openBox(); } else putBack(); };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  addEventListener('keydown', e => { if (!focus || document.querySelector('dialog[open]')) return; if (e.key === 'Escape') { e.preventDefault(); putBack(); } if (e.key === 'Tab') { const a = [...$('plate').querySelectorAll('button,a')].filter(x => x.offsetParent && getComputedStyle(x).display !== 'none'), i = a.indexOf(document.activeElement); e.preventDefault(); a[(i + (e.shiftKey ? -1 : 1) + a.length) % a.length]?.focus(); } });
+  $('iOpen').onclick = openBox; $('iBack').onclick = putBack; $('iEdit').onclick = () => focus && openForm(Store.games.find(g => g.id === focus.box.g.id));
+}
+
+/* ── 每一格畫面 ── */
+let last = 0, tick = 0, intro = 0, slow = 0; const LED = U.uLed.value.clone();
+function step(dt) {
+  BU.time.value += calm ? 0 : dt;
+  if (Room.started && intro < 1) { intro = Math.min(1, intro + dt / (calm ? .2 : 1.7)); const f = calm ? 1 : intro < .16 ? .35 * (Math.sin(intro * 190) > 0) : intro < .24 ? .12 : smooth(.2, 1, intro) * (intro < .5 && Math.sin(intro * 160) > .86 ? .6 : 1); U.uLed.value.copy(LED).multiplyScalar(f); M.led.color.setRGB(5.2, 3.5, 1.7).multiplyScalar(f); Room.dirty = true; }
+  if (!focus) { const sx = damp(ptr.sx, calm || phone ? 0 : ptr.x, 4, dt), sy = damp(ptr.sy, calm || phone ? 0 : ptr.y, 4, dt), y = clamp(view.y0 - scrollY / view.pxcm, Math.min(view.y0, view.y1) - 6, view.y0 + 6); if (sx !== ptr.sx || sy !== ptr.sy || y !== view.sy) Room.dirty = true; ptr.sx = sx; ptr.sy = sy; view.sy = y; view.cx = sx * 5; view.cy = y - sy * 2.4; }
+  camera.position.set(view.cx || 0, view.cy || 0, SPINE_Z + view.dist); camera.rotation.set(-ptr.sy * .008, ptr.sx * .021, 0); lampFill.position.set(0, (view.cy || 0) + 30, 120); if (!focus) { BU.foc.value.set(0, view.cy || 0, 60); BU.hw.value = view.vis * .5; }
+  for (const b of Room.boxes.values()) { if (!b.slot || focus?.box === b) continue; const s = b.slot, h = damp(b.hover, b.want, 9, dt), en = damp(b.enter, 0, 3.4, dt), k = damp(b.kick || 0, 0, 9, dt); const x = damp(b.pos.x, s.x, 7, dt), y = damp(b.pos.y, s.y, 7, dt), z = damp(b.pos.z, s.z, 7, dt);
+    if (h !== b.hover || en !== b.enter || x !== b.pos.x || y !== b.pos.y || z !== b.pos.z || k !== (b.kick || 0) || !b.set) { b.hover = h; b.enter = en; b.kick = k; b.pos.set(x, y, z); b.set = true; b.root.position.set(x, y, z + h * 4.2 + en - Math.sin(k * 3) * .25); b.u.uBoost.value = .56 + h * .8; Q[0].setFromAxisAngle(AX[2], s.lean); Q[2].setFromAxisAngle(AX[1], Math.PI / 2); b.root.quaternion.copy(Q[0]).multiply(Q[2]); Room.dirty = true; } }
+  if (addAt) { const w = hot === 'add' ? 1 : 0, a = damp(addCard.userData.h || 0, w, 9, dt); if (a !== addCard.userData.h) { addCard.userData.h = a; addCard.position.z = SPINE_Z - 5 + a * 3; Room.dirty = true; } }
+  if (focus) stepFocus(dt);
+  if (hot && ptr.cx != null) $('tip').style.transform = `translate(${clamp(ptr.cx - $('tip').offsetWidth / 2, 8, view.w - $('tip').offsetWidth - 8)}px,${ptr.cy + 26}px)`;
+}
+function draw() { if (Room.dirty) { Room.shade(); FX.capture(); Room.dirty = false; } FX.show(); }
+function loop(t) {
+  requestAnimationFrame(loop); const dt = Math.min(.05, (t - last) / 1000 || .016), raw = t - last; last = t; step(dt); tick++;
+  const busy = Room.dirty || focus; if (!busy && tick % 2) return;             // 靜止時降到一半更新率省電
+  draw();
+  if (busy && Room.started && raw < 200) { slow = slow * .94 + raw * .06; if (slow > 27 && Room.dpr > .9 && (Room.wait = (Room.wait || 0) + 1) > 40) { Room.wait = 0; Room.dpr = Math.max(.9, Room.dpr * .8); slow = 16; Room.resize(); } }   // 裝置吃力時自動降解析度
+}
+
+/* ════════════════════════════════════════════════════════════════
+   7. 表單、匯入匯出、管理
+   ════════════════════════════════════════════════════════════════ */
+let toastT; function toast(m) { const t = $('toast'); t.textContent = m; try { t.hidePopover(); } catch {} try { t.showPopover(); } catch {} requestAnimationFrame(() => t.classList.add('on')); clearTimeout(toastT); toastT = setTimeout(() => { t.classList.remove('on'); setTimeout(() => { try { t.hidePopover(); } catch {} }, 300); }, 4200); }
+for (const d of document.querySelectorAll('dialog')) { d.addEventListener('click', e => { if (e.target.closest('[data-close]')) d.close(); }); let down; d.addEventListener('pointerdown', e => { down = e.target === d; }); d.addEventListener('pointerup', e => { if (down && e.target === d) d.close(); }); }
+
+let ed = null;
+$('fType').replaceChildren(new Option('不指定', ''), ...TYPES.map(t => new Option(t, t)));
+function openForm(g) {
+  if (!Store.canEdit) return $('dKey').showModal(); ed = { g: g || null, cover: g?.cover || '', ratio: g?.ratio || null, color: g?.color || SWATCHES[Store.games.length % SWATCHES.length], picked: !!g, img: null };
+  $('fT').textContent = g ? '編輯桌遊' : '新增桌遊'; $('fSave').textContent = g ? '儲存' : '放上櫃子'; $('fDel').hidden = !g; $('fDel').textContent = '從櫃子移除'; delete $('fDel').dataset.sure;
+  for (const [i, k] of [['fName', 'name'], ['fEn', 'nameEn'], ['fUrl', 'url'], ['fMin', 'minPlayers'], ['fMax', 'maxPlayers'], ['fTime', 'minutes'], ['fType', 'type']]) $(i).value = g?.[k] ?? ''; $('fCover').value = ed.cover.startsWith('data:') ? '' : ed.cover; $('fFile').value = ''; err(); swatches(); coverNote(); $('dForm').showModal(); $('form').scrollTop = 0; if (!phone) $('fName').focus(); refreshImg();
+}
+const draft = () => normalize({ id: ed.g?.id, createdAt: ed.g?.createdAt, name: $('fName').value || '未命名', nameEn: $('fEn').value, url: $('fUrl').value, cover: ed.cover, ratio: ed.cover ? ed.ratio : null, color: ed.color, minPlayers: $('fMin').value, maxPlayers: $('fMax').value, minutes: $('fTime').value, type: $('fType').value, icon: ed.g?.icon });
+function err(n = '', u = '') { for (const [i, e, m] of [['fName', 'eName', n], ['fUrl', 'eUrl', u]]) { $(e).textContent = m; $(e).hidden = !m; m ? $(i).setAttribute('aria-invalid', 'true') : $(i).removeAttribute('aria-invalid'); } if (n) $('fName').focus(); else if (u) $('fUrl').focus(); }
+function coverNote(m) { $('cNote').textContent = m || (ed.cover.startsWith('data:') ? '已使用上傳的圖片。' : ed.cover ? '使用網址圖片。' : '不放圖也可以，會依名稱自動畫一張。'); $('fClear').hidden = !ed.cover; }
+function swatches() { const inp = document.createElement('input'); inp.type = 'color'; inp.value = ed.color; inp.setAttribute('aria-label', '自選書背顏色'); inp.oninput = () => { ed.color = inp.value; ed.picked = true; $('sws').querySelectorAll('.sw').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === ed.color)); preview(); }; const names = ['酒紅', '普魯士藍', '墨綠', '皮革棕', '深紫', '琥珀', '炭黑', '赭紅'];
+  $('sws').replaceChildren(...SWATCHES.map((c, i) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'sw'; b.dataset.c = c; b.style.background = c; b.setAttribute('aria-label', names[i]); b.setAttribute('aria-pressed', c === ed.color); b.onclick = () => { ed.color = c; ed.picked = true; swatches(); preview(); }; return b; }), inp); }
+let pvT; function preview() { clearTimeout(pvT); pvT = setTimeout(async () => { if (!ed) return; const g = draft(), sz = boxSize(g); await fontsFor(g.name); const F = drawCover(g, sz, ed.img, 360), S = drawSpine(g, sz, 16), h = innerWidth > 640 ? 236 : 150, k = h / 31.5 * 1.0; const cp = (id, src, w, hh) => { const c = $(id); c.width = src.width; c.height = src.height; c.getContext('2d').drawImage(src, 0, 0); c.style.width = w + 'px'; c.style.height = hh + 'px'; }; cp('pvF', F.cv, sz.W * k, sz.H * k); cp('pvS', S.cv, sz.T * k, sz.H * k); $('pv3').style.width = sz.W * k + 'px'; $('pv3').style.height = sz.H * k + 'px'; $('pvT').textContent = `${sz.kind}，${Math.round(sz.W)} × ${Math.round(sz.H)} × ${sz.T.toFixed(1)} 公分（自動決定）`; }, 120); }
+function dominant(img) { const c = canvas(40, 40).getContext('2d', { willReadFrequently: true }); c.drawImage(img, 0, 0, 40, 40); const d = c.getImageData(0, 0, 40, 40).data, b = {}; for (let i = 0; i < d.length; i += 4) { const [r, g, l] = [d[i], d[i + 1], d[i + 2]], mx = Math.max(r, g, l), mn = Math.min(r, g, l), k = (r >> 5) + ',' + (g >> 5) + ',' + (l >> 5), o = b[k] ??= [0, 0, 0, 0]; const w = .15 + (mx - mn) / 255; o[0] += r * w; o[1] += g * w; o[2] += l * w; o[3] += w; } const o = Object.values(b).sort((x, y) => y[3] - x[3])[0], hex = '#' + [0, 1, 2].map(i => Math.round(o[i] / o[3]).toString(16).padStart(2, '0')).join(''); return lum(hex) > .3 ? mixc(hex, '#000000', 1 - .3 / lum(hex)) : hex; }
+async function refreshImg() { const me = ed, src = ed.cover; if (!src) { ed.img = null; return preview(); } const i = await loadImage(src); if (ed !== me || ed.cover !== src) return; ed.img = i; if (i) { ed.ratio = Math.round(i.width / i.height * 1000) / 1000; if (!ed.picked) { ed.color = dominant(i); swatches(); } coverNote(); } else coverNote('讀不到這張圖。很多網站不開放外站取用圖片，改用「上傳圖片」就可以。'); preview(); }
+$('form').addEventListener('input', e => { if (e.target.id === 'fCover') { const v = e.target.value.trim(); ed.cover = v && httpUrl(v) ? v : ''; ed.ratio = null; coverNote(); clearTimeout(ed.ti); ed.ti = setTimeout(refreshImg, 500); } else if (e.target.id !== 'fFile') preview(); });
+$('fClear').onclick = () => { ed.cover = ''; ed.ratio = null; $('fCover').value = ''; $('fFile').value = ''; coverNote(); refreshImg(); };
+$('fFile').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const u = URL.createObjectURL(f), i = new Image(); i.src = u; await i.decode(); let s = Math.min(1, 1000 / Math.max(i.width, i.height)), q = .84, d; do { const c = canvas(i.width * s, i.height * s), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(i, 0, 0, c.width, c.height); d = c.toDataURL('image/jpeg', q); s *= .86; q -= .05; } while (d.length > 330000 && q > .4); URL.revokeObjectURL(u); ed.cover = d; $('fCover').value = ''; coverNote(); refreshImg(); } catch { coverNote('這個檔案打不開。請改用 JPG、PNG 或 WebP 圖片。'); } };
+for (const [l, f] of [['lFile', 'fFile'], ['lMFile', 'mFile']]) $(l).onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $(f).click(); } };
+$('form').onsubmit = async e => { e.preventDefault(); const n = $('fName').value.trim(), u = $('fUrl').value.trim(); if (u && !/^https?:\/\//i.test(u) && /^[\w-]+(\.[\w-]+)+/.test(u)) $('fUrl').value = 'https://' + u; if (!n) return err('請填遊戲名稱。'); if ($('fUrl').value.trim() && !/^https?:\/\/\S+\.\S+/i.test($('fUrl').value.trim())) return err('', '網址要以 https:// 開頭，例如 https://frednotfound.github.io/my-game/'); err();
+  const g = draft(), isNew = !ed.g, b = $('fSave'); b.disabled = true; try { await fontsFor(g.name + g.nameEn); await Store.write([g]); $('dForm').close(); toast(isNew ? `《${g.name}》放上櫃子了` : '已儲存'); if (isNew) { const x = Room.boxes?.get(g.id); if (x?.slot) { Room.showGame(x); Snd.play('back'); setTimeout(() => Snd.play('thud'), 700); } } } catch (x) { toast(x.message); } finally { b.disabled = false; } };
+$('fDel').onclick = async () => { const b = $('fDel'); if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '確定移除？再按一次'; return; } try { const n = ed.g.name; await Store.write([], [ed.g.id]); $('dForm').close(); toast(`已移除《${n}》`); } catch (x) { toast(x.message); } };
+
+$('bAdd').onclick = () => openForm(); $('bMgr').onclick = () => $('dMgr').showModal(); $('bKey').onclick = () => { $('kErr').hidden = true; $('kPw').value = ''; $('dKey').showModal(); };
+$('kUser').value = CFG.adminEmail || ''; $('kForm').onsubmit = async e => { e.preventDefault(); const b = $('kGo'); $('kErr').hidden = true; if (!$('kPw').value) { $('kErr').textContent = '請輸入密碼。'; $('kErr').hidden = false; return; } b.disabled = true; try { await Store.unlock($('kPw').value); $('kPw').value = ''; $('dKey').close(); toast('已解鎖，可以新增和修改桌遊了'); } catch (x) { $('kErr').textContent = x.message; $('kErr').hidden = false; $('kPw').select(); } finally { b.disabled = false; } };
+$('bSnd').setAttribute('aria-pressed', Snd.on); $('bSnd').onclick = () => { Snd.on = !Snd.on; $('bSnd').setAttribute('aria-pressed', Snd.on); try { localStorage.setItem('game-cabinet-sound', Snd.on ? 'on' : 'off'); } catch {} Snd.play('lamp'); };
+async function doImport(f) { if (!f) return; if (!Store.canEdit) { toast('請先輸入密碼解鎖，再匯入桌遊'); return $('dKey').showModal(); } try { const m = await importFile(f); $('dMgr').close(); toast(m); } catch (x) { toast(x.message); } }
+$('mFile').onchange = e => { doImport(e.target.files[0]); e.target.value = ''; }; $('mTpl').onclick = () => download('桌遊匯入範本.json', TEMPLATE); $('mExp').onclick = () => download(`桌遊典藏備份-${new Date().toLocaleDateString('sv')}.json`, { games: Store.games.map(({ createdAt, ...g }) => g) });
+{ let n = 0; const has = e => [...e.dataTransfer?.types || []].includes('Files') && Store.canEdit && !$('dForm').open; addEventListener('dragenter', e => { if (has(e)) { n++; $('drop').hidden = false; } }); addEventListener('dragleave', e => { if (has(e) && --n <= 0) { n = 0; $('drop').hidden = true; } }); addEventListener('dragover', e => { if (has(e)) e.preventDefault(); }); addEventListener('drop', e => { n = 0; $('drop').hidden = true; if (has(e)) { e.preventDefault(); doImport(e.dataTransfer.files[0]); } }); }
+function status() {
+  const c = Store.cloud, was = document.body.classList.contains('editable'); document.body.classList.toggle('editable', Store.canEdit); $('bKey').hidden = !c.on || Store.canEdit; $('sOut').hidden = !c.on || !c.user; $('sSeed').hidden = !(c.on && c.user && c.live && !c.seeded);
+  $('sTxt').textContent = !c.on ? '還沒接上 Firebase，桌遊目前只存在這台裝置。把 Firebase 設定貼進 index.html 最上方的設定區，就會自動同步。' : c.error ? c.error : !c.live ? '正在連線到雲端。' : c.seeded ? '已同步。在任何裝置的修改，其他裝置會立刻看到。' : '雲端還是空的。上傳目前的桌遊，或直接新增一款，就會開始同步。';
+  if (was !== Store.canEdit && Room.started && renderer) { Room.layout(); } if (focus) plateState();
+}
+$('sOut').onclick = async () => { await Store.lock(); $('dMgr').close(); toast('已鎖上'); }; $('sSeed').onclick = async () => { try { await Store.write([]); toast('已上傳到雲端'); } catch (x) { toast(x.message); } };
+
+/* ── 開場 ── */
+async function start() {
+  document.title = CFG.title || document.title; if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; Store.onStatus = status;
+  if (!renderer) { const show = () => { $('vMsg').textContent = '這個瀏覽器沒有開啟 3D 顯示，先用清單進入遊戲：'; $('vList').replaceChildren(...Store.games.filter(g => g.url).map(g => { const l = document.createElement('li'), a = document.createElement('a'); a.href = g.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = g.name; l.append(a); return l; })); }; Store.onChange = show; Store.init(); show(); return; }
+  Store.init(); status(); await fontsFor((CFG.title || '') + '新增桌遊' + Store.games.map(g => g.name + g.nameEn).join(''));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.06; renderer.autoClear = false; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  makeMaterials(); scene.environment = solo.environment = makeEnv(); scene.environmentIntensity = .5; solo.environmentIntensity = .42; scene.background = new THREE.Color('#0a0503'); FX.init(); addCard = makeAddCard(); scene.add(addCard);
+  Room.resize(); Room.sync();
+  // 先把聚焦場景的著色器編好，第一次抽盒才不會卡頓
+  const b = [...Room.boxes.values()][0]; step(0); if (b) { const rt = new THREE.WebGLRenderTarget(8, 8); solo.add(b.root); buildInsert(b); renderer.setRenderTarget(rt); renderer.render(solo, camera); renderer.setRenderTarget(null); insert.removeFromParent(); scene.add(b.root); rt.dispose(); }
+  Store.onChange = async () => { await fontsFor(Store.games.map(g => g.name + g.nameEn).join('')); Room.sync(); };
+  scrollTo(0, 0); draw(); $('stage').classList.add('on'); $('veil').classList.add('off'); Room.started = true; Room.sync(); U.uLed.value.multiplyScalar(0);
+  let rt, lw = innerWidth, lh = innerHeight; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (innerWidth === lw && phone && Math.abs(innerHeight - lh) < 140) return; lw = innerWidth; lh = innerHeight; Room.resize(); if (focus) { target(); focus.pc = undefined; } }, 120); });
+  $('stage').addEventListener('webglcontextlost', e => { e.preventDefault(); location.reload(); });
+  requestAnimationFrame(loop);
+}
+start().catch(e => { console.error(e); $('vMsg').textContent = '櫃子載入失敗，請重新整理頁面再試一次。'; });
+</script>
+</body>
+</html>
